@@ -106,6 +106,7 @@ const includeDemoBuild = process.env.IS_DEMO === "true";
 export default defineConfig({
   pack: [
     makeIifePack("./src/index.ts", "globalThis.__REACT_GRAB_MODULE__", false),
+    makeIifePack("./src/tag-team.ts", "globalThis.__TAG_TEAM_MODULE__", false),
     makeModulePack(["./src/index.ts", "./src/core/index.tsx", "./src/primitives.ts"], false),
     ...(includeDemoBuild
       ? [

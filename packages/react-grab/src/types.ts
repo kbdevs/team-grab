@@ -86,6 +86,11 @@ export interface Theme {
      * @default true
      */
     enabled?: boolean;
+    /**
+     * Whether to name the default action next to its icon
+     * @default false
+     */
+    showLabel?: boolean;
   };
 }
 
@@ -162,6 +167,8 @@ export interface ActionContextHooks extends OpenFileActionHooks {
 export interface ActionContext {
   element: Element;
   elements: Element[];
+  // Viewport coordinates where the element was picked.
+  position: Position;
   filePath?: string;
   lineNumber?: number;
   componentName?: string;
@@ -261,7 +268,17 @@ export interface PluginHooks {
   transformOpenFileUrl?: (url: string, filePath: string, lineNumber?: number) => string;
 }
 
+// A button that sits next to the default action in the toolbar.
+export interface ToolbarButton {
+  id: string;
+  label: string;
+  content: () => JSX.Element;
+  isActive?: () => boolean;
+  onClick: () => void;
+}
+
 export interface PluginConfig {
+  toolbarButtons?: ToolbarButton[];
   theme?: DeepPartial<Theme>;
   options?: SettableOptions;
   actions?: ContextMenuAction[];
@@ -472,6 +489,8 @@ export interface ReactGrabRendererProps {
   onOpenSelectionFile?: () => void;
   discardPrompt?: SelectionDiscardPrompt;
   toolbarVisible?: boolean;
+  toolbarLabelVisible?: boolean;
+  toolbarButtons?: ToolbarButton[];
   isActive?: boolean;
   onToggleActive?: () => void;
   activeActionId?: string | null;

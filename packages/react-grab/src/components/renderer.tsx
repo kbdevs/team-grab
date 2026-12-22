@@ -131,6 +131,8 @@ export const ReactGrabRenderer: Component<ReactGrabRendererProps> = (props) => {
           onSelectHoverChange={props.onToolbarSelectHoverChange}
           onContainerRef={props.onToolbarRef}
           onToggleToolbarMenu={props.onToggleToolbarMenu}
+          isLabelVisible={props.toolbarLabelVisible}
+          buttons={props.toolbarButtons}
         />
       </Show>
       <ContextMenu

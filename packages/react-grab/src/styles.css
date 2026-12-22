@@ -233,12 +233,54 @@
     min-width: 24px;
     pointer-events: auto;
   }
+
+  @media (pointer: coarse) {
+    &::before {
+      min-height: 44px;
+    }
+  }
+}
+
+/* The :focus reset above hides keyboard focus along with everything else.
+   Layered !important beats unlayered !important, so this one wins. */
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--rg-text-secondary) !important;
+    outline-offset: 1px !important;
+  }
+}
+
+/* Tag Team controls are 24-28px tall; this makes them 40px to a mouse and at
+   least 44px to a finger. */
+@utility tag-team-hit-area {
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -6px 0;
+  }
+
+  @media (pointer: coarse) {
+    &::before {
+      inset: -10px 0;
+    }
+  }
+}
+
+/* React Grab's selection color, darkened until white 12px text on it passes
+   WCAG AA (5.4:1). */
+@utility tag-team-pin {
+  color: #ffffff;
+  background-color: #b826a8;
+  box-shadow:
+    0 0 0 1.5px #ffffff,
+    0 2px 8px rgba(0, 0, 0, 0.28);
 }
 
 /* iOS Safari auto-zooms on focused inputs with font-size < 16px.
  * @supports (-webkit-touch-callout) is iOS/iPadOS-only; other browsers ignore. */
 @supports (-webkit-touch-callout: none) {
-  textarea[data-react-grab-input] {
+  textarea[data-react-grab-input],
+  .tag-team-field {
     font-size: 16px;
   }
 }

@@ -1,0 +1,36 @@
+import type { TagTeamCommentAction } from "../../../react-grab/src/tag-team/protocol.js";
+import { openCommentSource } from "../comments/open-comment-source.js";
+import { CliError } from "../utils/cli-error.js";
+
+interface UpdateCommentOptions {
+  previewLink: string | undefined;
+  action: TagTeamCommentAction;
+  number: string | undefined;
+  text: string;
+  author: string;
+}
+
+const RESULT_BY_ACTION: Record<TagTeamCommentAction, string> = {
+  reply: "Replied to",
+  resolve: "Resolved",
+  reopen: "Reopened",
+  delete: "Deleted",
+};
+
+export const updateComment = async (options: UpdateCommentOptions): Promise<void> => {
+  const { action, author, text } = options;
+  const number = Number(options.number);
+  if (!Number.isInteger(number) || number < 1) {
+    throw new CliError(`Add the comment’s number, like tag-team ${action} 3.`);
+  }
+  if (action === "reply" && !text) {
+    throw new CliError(`Add your reply, like tag-team reply ${number} "Which green should I use?"`);
+  }
+  await openCommentSource(options.previewLink).applyAction(number, action, {
+    author,
+    text,
+    createdAt: Date.now(),
+    isAgent: true,
+  });
+  console.log(`${RESULT_BY_ACTION[action]} comment ${number}.`);
+};

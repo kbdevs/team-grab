@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Acme store</title>
+    <style>
+      body {
+        margin: 0;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        color: #1c1917;
+        background: #fafaf9;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 12px 24px;
+        background: #ffffff;
+        border-bottom: 1px solid #e7e5e4;
+      }
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 48px 24px 160px;
+      }
+      h1 {
+        font-size: 40px;
+        line-height: 1.1;
+        margin: 0 0 12px;
+      }
+      .buy {
+        display: inline-block;
+        padding: 10px 18px;
+        border-radius: 8px;
+        background: #166534;
+        color: #ffffff;
+        text-decoration: none;
+        text-transform: uppercase;
+      }
+      .rows {
+        height: 160px;
+        overflow: auto;
+        margin-top: 32px;
+        border: 1px solid #e7e5e4;
+        border-radius: 8px;
+      }
+      .rows p {
+        margin: 0;
+        padding: 12px 16px;
+        border-bottom: 1px solid #f5f5f4;
+      }
+      .spacer {
+        height: 1400px;
+      }
+      [hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Acme</strong>
+      <a id="cart" href="/cart.html">Cart</a>
+    </header>
+    <main>
+      <h1 id="title">Boots for bad weather</h1>
+      <p id="intro">Waterproof, resoleable and made in one factory.</p>
+      <a class="buy" href="/cart.html">Add to cart</a>
+      <div class="rows">
+        <p id="row-1">Size 38</p>
+        <p id="row-2">Size 39</p>
+        <p id="row-3">Size 40</p>
+        <p id="row-4">Size 41</p>
+        <p id="row-5">Size 42</p>
+        <p id="row-6">Size 43</p>
+      </div>
+      <p id="details" hidden>Vulcanised sole, 5 mm lugs.</p>
+      <div class="spacer"></div>
+      <p id="footer-note">Free returns for 60 days.</p>
+    </main>
+    <script>
+      window.appEvents = [];
+      for (const type of ["click", "keydown", "pointerdown"]) {
+        document.addEventListener(type, (event) => window.appEvents.push(type));
+      }
+    </script>
+  </body>
+</html>

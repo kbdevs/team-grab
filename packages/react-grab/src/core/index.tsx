@@ -159,7 +159,7 @@ import { freezeUpdates } from "../utils/freeze-updates.js";
 import { generateId } from "../utils/generate-id.js";
 import { reportRecoverableError } from "../utils/report-recoverable-error.js";
 import { ABORTED_PROMISE_RESULT, racePromiseWithAbort } from "../utils/race-promise-with-abort.js";
-import { getNearestEdge } from "../utils/get-nearest-edge.js";
+import { getDropdownAnchor } from "../utils/get-dropdown-anchor.js";
 import { findShortcutAction } from "../utils/action-shortcuts.js";
 import { createKeyboardSelectionController } from "./keyboard-selection.js";
 import { executeContextMenuAction } from "../utils/execute-context-menu-action.js";
@@ -3855,6 +3855,7 @@ export const init = (rawOptions?: Options): ReactGrabAPI => {
       const context: ContextMenuActionContext = {
         element,
         elements,
+        position,
         filePath,
         lineNumber,
         componentName,
@@ -3922,23 +3923,7 @@ export const init = (rawOptions?: Options): ReactGrabAPI => {
     };
 
     const computeDropdownAnchor = (): DropdownAnchor | null => {
-      if (!toolbarElement) return null;
-      const toolbarRect = toolbarElement.getBoundingClientRect();
-      const edge = getNearestEdge(toolbarRect);
-
-      if (edge === "left" || edge === "right") {
-        return {
-          x: edge === "left" ? toolbarRect.right : toolbarRect.left,
-          y: toolbarRect.top + toolbarRect.height / 2,
-          edge,
-        };
-      }
-
-      return {
-        x: toolbarRect.left + toolbarRect.width / 2,
-        y: edge === "top" ? toolbarRect.bottom : toolbarRect.top,
-        edge,
-      };
+      return toolbarElement ? getDropdownAnchor(toolbarElement) : null;
     };
 
     // Keep sibling dropdown tracking independent; sharing one RAF id breaks anchoring.
@@ -4110,6 +4095,8 @@ export const init = (rawOptions?: Options): ReactGrabAPI => {
                       : undefined
                 }
                 toolbarVisible={pluginRegistry.store.theme.toolbar.enabled}
+                toolbarLabelVisible={pluginRegistry.store.theme.toolbar.showLabel}
+                toolbarButtons={pluginRegistry.store.toolbarButtons}
                 isActive={isActivated()}
                 onToggleActive={handleToggleActive}
                 activeActionId={toolbarActiveActionId()}

@@ -26,7 +26,7 @@ const attachHostToBody = (host: HTMLElement): void => {
 // During parsing (readyState === "loading") <body> may not exist yet, and
 // attaching to <html> as a fallback is what triggers the hydration error
 // above. Create the host detached and attach once <body> is parsed.
-const scheduleHostAttachment = (host: HTMLElement): (() => void) => {
+export const scheduleHostAttachment = (host: HTMLElement): (() => void) => {
   if (document.body) {
     attachHostToBody(host);
     return () => {};

@@ -17,6 +17,7 @@ export const DEFAULT_THEME: Required<Theme> = {
   },
   toolbar: {
     enabled: true,
+    showLabel: false,
   },
 };
 
@@ -40,5 +41,6 @@ export const deepMergeTheme = (
   },
   toolbar: {
     enabled: partialTheme.toolbar?.enabled ?? baseTheme.toolbar.enabled,
+    showLabel: partialTheme.toolbar?.showLabel ?? baseTheme.toolbar.showLabel,
   },
 });

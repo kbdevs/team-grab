@@ -19,6 +19,7 @@ import type {
   SettableOptions,
   AgentContext,
   ActionContext,
+  ToolbarButton,
 } from "../types.js";
 import { DEFAULT_THEME, deepMergeTheme } from "./theme.js";
 import { DEFAULT_KEY_HOLD_DURATION_MS, DEFAULT_MAX_CONTEXT_LINES } from "../constants.js";
@@ -54,6 +55,7 @@ interface PluginStoreState {
   theme: Required<Theme>;
   options: OptionsState;
   actions: ContextMenuAction[];
+  toolbarButtons: ToolbarButton[];
 }
 
 type HookName = keyof PluginHooks;
@@ -68,6 +70,7 @@ const createPluginRegistry = (initialOptions: SettableOptions = {}) => {
     theme: DEFAULT_THEME,
     options: { ...DEFAULT_OPTIONS, ...initialOptions },
     actions: [],
+    toolbarButtons: [],
   });
 
   const createPluginStoreState = (
@@ -76,6 +79,7 @@ const createPluginRegistry = (initialOptions: SettableOptions = {}) => {
     let mergedTheme: Required<Theme> = DEFAULT_THEME;
     let mergedOptions: OptionsState = { ...DEFAULT_OPTIONS, ...initialOptions };
     const allContextMenuActions: ContextMenuAction[] = [];
+    const allToolbarButtons: ToolbarButton[] = [];
 
     for (const { config } of registeredPlugins) {
       if (config.theme) {
@@ -91,12 +95,15 @@ const createPluginRegistry = (initialOptions: SettableOptions = {}) => {
           allContextMenuActions.push(action);
         }
       }
+
+      if (config.toolbarButtons) allToolbarButtons.push(...config.toolbarButtons);
     }
 
     return {
       theme: mergedTheme,
       options: mergedOptions,
       actions: allContextMenuActions,
+      toolbarButtons: allToolbarButtons,
     };
   };
 
@@ -104,6 +111,7 @@ const createPluginRegistry = (initialOptions: SettableOptions = {}) => {
     setStore("theme", nextStore.theme);
     setStore("options", { ...nextStore.options, ...directOptionOverrides });
     setStore("actions", nextStore.actions);
+    setStore("toolbarButtons", nextStore.toolbarButtons);
   };
 
   const recomputeStore = () => {

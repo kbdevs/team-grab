@@ -1,9 +1,19 @@
-import { createEffect, createSignal, on, onCleanup, onMount, type Component } from "solid-js";
-import type { Position } from "../../types.js";
+import {
+  createEffect,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+  type Component,
+} from "solid-js";
+import type { Position, ToolbarButton } from "../../types.js";
 import { cn } from "../../utils/cn.js";
 import { loadToolbarState, saveToolbarState, type SnapEdge, type ToolbarState } from "./state.js";
 import { IconSelect } from "../icons/icon-select.jsx";
 import { ToolbarActionButton } from "./toolbar-action-button.jsx";
+import { ToolbarLabel } from "./toolbar-label.jsx";
 import {
   TOOLBAR_SNAP_MARGIN_PX,
   TOOLBAR_FADE_IN_DELAY_MS,
@@ -50,6 +60,8 @@ interface ToolbarProps {
   onSelectHoverChange?: (isHovered: boolean) => void;
   onContainerRef?: (element: HTMLDivElement) => void;
   onToggleToolbarMenu?: () => void;
+  isLabelVisible?: boolean;
+  buttons?: ToolbarButton[];
 }
 
 export const Toolbar: Component<ToolbarProps> = (props) => {
@@ -112,6 +124,8 @@ export const Toolbar: Component<ToolbarProps> = (props) => {
   });
 
   const isVertical = () => !isHorizontalEdge(snapEdge());
+  // A word would make a toolbar docked to the side several times wider.
+  const isLabelShown = () => Boolean(props.isLabelVisible) && !isVertical();
 
   const buttonSpacingClass = () => (isVertical() ? "mb-1.5" : "mr-1.5");
 
@@ -721,35 +735,77 @@ export const Toolbar: Component<ToolbarProps> = (props) => {
           }
         }}
         actionButtons={
-          <ToolbarActionButton
-            actionId={currentActionId()}
-            isToggle
-            ref={(element) => (selectButtonRef = element)}
-            label={
-              isCurrentActionActive() ? "Stop selecting element" : `${currentActionLabel()} element`
-            }
-            isActive={isCurrentActionActive()}
-            class={actionButtonClass}
-            wrapperClass={actionButtonWrapperClass()}
-            onClick={handleToggle}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              setHoveredActionId(null);
-              props.onToggleToolbarMenu?.();
-            }}
-            {...createFreezeHandlers(currentActionId)}
-            icon={
-              <IconSelect
-                size={14}
-                rotationDeg={selectIconRotationDeg()}
-                class={actionIconClass(isCurrentActionActive())}
-              />
-            }
-            tooltipVisible={isTooltipVisible(currentActionId())}
-            tooltipPosition={tooltipPosition()}
-            tooltip={currentActionLabel()}
-          />
+          <>
+            <ToolbarActionButton
+              actionId={currentActionId()}
+              isToggle
+              ref={(element) => (selectButtonRef = element)}
+              label={
+                isCurrentActionActive()
+                  ? "Stop selecting element"
+                  : `${currentActionLabel()} element`
+              }
+              isActive={isCurrentActionActive()}
+              class={actionButtonClass}
+              wrapperClass={actionButtonWrapperClass()}
+              onClick={handleToggle}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setHoveredActionId(null);
+                props.onToggleToolbarMenu?.();
+              }}
+              {...createFreezeHandlers(currentActionId)}
+              icon={
+                <>
+                  <IconSelect
+                    size={14}
+                    rotationDeg={selectIconRotationDeg()}
+                    class={actionIconClass(isCurrentActionActive())}
+                  />
+                  <Show when={isLabelShown()}>
+                    <ToolbarLabel
+                      text={currentActionLabel()}
+                      activeText="Cancel"
+                      isActive={isCurrentActionActive()}
+                    />
+                  </Show>
+                </>
+              }
+              tooltipVisible={isTooltipVisible(currentActionId())}
+              tooltipPosition={tooltipPosition()}
+              tooltip={isLabelShown() ? undefined : currentActionLabel()}
+            />
+            <For each={props.buttons}>
+              {(button) => {
+                const handleClick = drag.createDragAwareHandler(() => button.onClick());
+                return (
+                  <ToolbarActionButton
+                    actionId={button.id}
+                    label={button.label}
+                    isActive={button.isActive?.()}
+                    class={actionButtonClass}
+                    wrapperClass={actionButtonWrapperClass()}
+                    onClick={handleClick}
+                    onMouseEnter={() => {
+                      if (!drag.isDragging()) setHoveredActionId(button.id);
+                      // Hovering the toolbar previews selection mode, which
+                      // these buttons don't start.
+                      props.onSelectHoverChange?.(false);
+                    }}
+                    onMouseLeave={() => {
+                      setHoveredActionId(null);
+                      props.onSelectHoverChange?.(true);
+                    }}
+                    icon={button.content()}
+                    tooltipVisible={isTooltipVisible(button.id) && !button.isActive?.()}
+                    tooltipPosition={tooltipPosition()}
+                    tooltip={button.label}
+                  />
+                );
+              }}
+            </For>
+          </>
         }
       />
     </div>

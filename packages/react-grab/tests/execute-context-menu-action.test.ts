@@ -6,6 +6,7 @@ import { executeContextMenuAction } from "../src/utils/execute-context-menu-acti
 const createContext = (): ContextMenuActionContext => ({
   element: Object.create(null),
   elements: [],
+  position: { x: 0, y: 0 },
   hooks: {
     transformHtmlContent: async (html) => html,
     onOpenFile: () => false,
