@@ -1,6 +1,6 @@
 {
   "name": "team-grab",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Put a Comment button on your preview deployments, so anyone can point at the page and your coding agent can make the change",
   "keywords": [
     "agent",

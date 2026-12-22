@@ -11,13 +11,11 @@ import {
 const LIST_BUTTON = "[data-react-grab-toolbar-action='team-grab-comments']";
 
 test("a comment goes from one visitor to everyone, to the agent, and back resolved", async ({
-  browser,
+  otherPage,
   page,
   site,
 }) => {
   test.slow(true, "Goes back and forth, and waits for the other visitor's page each time");
-  const otherContext = await browser.newContext();
-  const otherPage = await otherContext.newPage();
   await Promise.all([openPreview(page, site.url), openPreview(otherPage, site.url)]);
 
   await pickElement(page, ".buy");
@@ -51,7 +49,6 @@ test("a comment goes from one visitor to everyone, to the agent, and back resolv
     "Agent: Buy button is #22c55e now",
   );
   expect(await site.runCli("comments")).toContain("# 0 comments to work on");
-  await otherContext.close();
 });
 
 test("clicking a link to comment on it doesn't follow it", async ({ page, site }) => {
@@ -203,11 +200,9 @@ test("a comment survives its element disappearing", async ({ page, site }) => {
   await expect(card).toBeInViewport({ ratio: 1 });
 });
 
-test("only the person who wrote a comment can delete it", async ({ browser, page, site }) => {
+test("only the person who wrote a comment can delete it", async ({ otherPage, page, site }) => {
   await openPreview(page, site.url);
   await postComment(page, "#title", "Never mind");
-  const otherContext = await browser.newContext();
-  const otherPage = await otherContext.newPage();
   await openPreview(otherPage, site.url);
   await getPin(otherPage, 1).click();
   await expect(otherPage.locator("[data-team-grab-resolve]")).toBeVisible();
@@ -217,7 +212,6 @@ test("only the person who wrote a comment can delete it", async ({ browser, page
   await page.locator("[data-team-grab-delete]").click();
   await expect(getPin(page, 1)).toBeHidden();
   await expect(getPin(otherPage, 1)).toBeHidden();
-  await otherContext.close();
 });
 
 test("copies a prompt an agent can act on from any machine", async ({

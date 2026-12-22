@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { test as baseTest, type Locator, type Page } from "@playwright/test";
+import { test as baseTest, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { getPreviewLink } from "../src/project/get-preview-link.js";
 import { startCommentServer } from "../test/start-comment-server.js";
 import {
@@ -16,6 +16,7 @@ import {
   BUILT_SITE_VARIABLE,
   PICK_OFFSET_PX,
   PROJECT_LINK_PLACEHOLDER,
+  TOOLBAR_SETTLE_MS,
 } from "./constants.js";
 
 const packageDirectory = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -52,6 +53,8 @@ interface Position {
 
 interface Fixtures {
   site: Site;
+  // Someone else looking at the same preview, in a browser of their own.
+  otherPage: Page;
   sharePreview: (target: string) => Promise<Preview>;
   workFolder: string;
 }
@@ -118,8 +121,27 @@ const serveSite = async (
   };
 };
 
+// The button stays out of automated browsers, which is what these are.
+const actAsPerson = async (context: BrowserContext): Promise<void> => {
+  await context.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false });
+  });
+};
+
 export const test = baseTest.extend<Fixtures, WorkerFixtures>({
   mode: ["shared", { option: true, scope: "worker" }],
+
+  context: async ({ context }, use) => {
+    await actAsPerson(context);
+    await use(context);
+  },
+
+  otherPage: async ({ browser }, use) => {
+    const context = await browser.newContext();
+    await actAsPerson(context);
+    await use(await context.newPage());
+    await context.close();
+  },
 
   projectLink: [
     async ({ mode }, use) => {
@@ -200,6 +222,9 @@ export const openPreview = async (page: Page, url: string): Promise<void> => {
   await page.goto(url);
   // The toolbar fades in after half a second and ignores clicks until then.
   await page.locator("[data-react-grab-toolbar].pointer-events-auto").waitFor();
+  // Soon after, React Grab puts its interface into the page once more. In Safari
+  // that cancels a click in progress, which people are too slow to run into.
+  await page.waitForTimeout(TOOLBAR_SETTLE_MS);
 };
 
 export const pickElement = async (page: Page, selector: string): Promise<Position> => {
@@ -213,12 +238,17 @@ export const pickElement = async (page: Page, selector: string): Promise<Positio
   // whatever is behind the text.
   const x = bounds.x + Math.min(PICK_OFFSET_PX, bounds.width / 2);
   const y = bounds.y + bounds.height / 2;
+  // Nobody clicks again within milliseconds, before the page starts selecting.
+  const waitUntilSelecting = () =>
+    page.waitForFunction(() => Reflect.get(window, "__REACT_GRAB__").isActive());
   // By coordinates: while selecting, a shield covers the page on purpose.
   if (isTouch) {
     await toggle.tap();
+    await waitUntilSelecting();
     await page.touchscreen.tap(x, y);
   } else {
     await toggle.click();
+    await waitUntilSelecting();
     await page.mouse.click(x, y);
   }
   return { x, y };

@@ -9,7 +9,9 @@ declare global {
   }
 }
 
-const endpoint = typeof window === "undefined" ? null : findEndpoint();
+// Browsers say when a script is driving them. End-to-end tests and screenshots
+// of a preview should get the site as it is.
+const endpoint = typeof window === "undefined" || navigator.webdriver ? null : findEndpoint();
 
 if (endpoint && !window.__TEAM_GRAB__) {
   window.__TEAM_GRAB__ = true;

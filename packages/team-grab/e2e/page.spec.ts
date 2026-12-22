@@ -119,3 +119,18 @@ test("never tells react-grab.com about the preview", async ({ page, site }) => {
   await postComment(page, "#title", "Private");
   expect(outsideRequests).toEqual([]);
 });
+
+test("stays out of a browser that a script is driving, like in end-to-end tests", async ({
+  browser,
+  site,
+}) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const overlayLoaded = page.waitForResponse(/overlay.*\.js/);
+  await page.goto(site.url);
+  await overlayLoaded;
+  // Longer than the button takes to appear for a person.
+  await page.waitForTimeout(1_500);
+  await expect(page.locator("[data-react-grab-toolbar], [data-team-grab]")).toHaveCount(0);
+  await context.close();
+});

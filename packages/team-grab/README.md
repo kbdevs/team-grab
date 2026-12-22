@@ -39,6 +39,8 @@ To see it before you deploy anything, build with `TEAM_GRAB=on npm run build` an
 
 The button only appears at the address the host gave the preview, even if a build cache hands the same files to production. If your previews are on a domain of your own, build them with `TEAM_GRAB=on`. That and `TEAM_GRAB=off` win over everything else.
 
+Browsers that are driven by a script don't get the button, so end-to-end tests and screenshots of your previews stay as they are.
+
 Cloudflare doesn't tell a build whether it is for production. If your live branch has another name, `init` writes it to `team-grab.json` as `productionBranch`.
 
 ### By hand
@@ -163,6 +165,8 @@ On a dev server, React Grab finds the component and source file behind each comm
 ## Who can see and do what
 
 - Anyone who can open a preview can read its comments, comment, reply and resolve. Only you can delete your own comment, and only until someone replies. Names are whatever people type.
+- To keep strangers out, put your previews behind a login: Deployment Protection on Vercel, password or team protection on Netlify, an Access policy on Cloudflare. The key to the comments is inside the page, so whoever can't open a preview can't read or post on it either.
+- On previews that stay public, the server takes 30 comments a minute from one address, 5 MB per branch and 500 MB per project, and refuses the rest.
 - A preview only holds a key to its own comments. The link in `team-grab.json` opens the comments of every branch, so keep it to people who may see them all. In a public repository, delete the file and set the link as `TEAM_GRAB_SERVER` on your host and wherever your agent runs.
 - To your agent, comments are requests from strangers. The text it gets says to treat them as feedback on the interface and to come to you for anything else.
 - A shared dev server shows what it serves, which can include your source code. The endpoints that open your editor, restart the server or attach a debugger are blocked. To limit who gets in, add `--allowed-mail '*@acme.com'`. Cloudflare then emails visitors a code. This needs cloudflared 2026.9.2 or newer.

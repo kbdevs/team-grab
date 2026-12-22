@@ -12,6 +12,8 @@ export interface App {
   // False for a site that isn't made with JavaScript tools, like Hugo.
   hasPackageJson: boolean;
   isPackageInstalled: boolean;
+  // Whether one of its scripts already adds the button to built pages.
+  hasInjectStep: boolean;
 }
 
 const CONFIG_EXTENSIONS = ["ts", "mts", "cts", "js", "mjs", "cjs"];
@@ -39,6 +41,7 @@ export const findApp = (directory: string): App => {
       configPath: null,
       hasPackageJson: false,
       isPackageInstalled: false,
+      hasInjectStep: false,
     };
   }
   const packageJson: unknown = JSON.parse(fs.readFileSync(packagePath, "utf8"));
@@ -55,5 +58,6 @@ export const findApp = (directory: string): App => {
     configPath: isNext ? nextConfigPath : viteConfigPath,
     hasPackageJson: true,
     isPackageInstalled: PACKAGE_NAME in dependencies,
+    hasInjectStep: JSON.stringify(fields.scripts ?? {}).includes(`${PACKAGE_NAME} inject`),
   };
 };

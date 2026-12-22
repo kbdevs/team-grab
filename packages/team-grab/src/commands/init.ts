@@ -19,6 +19,8 @@ interface InitOptions {
   server: string | undefined;
   // Put one on the user's Cloudflare account without asking first.
   isDeployAllowed: boolean;
+  // What to call it there, when the name in package.json says little.
+  name: string | undefined;
 }
 
 const chooseServer = async (options: InitOptions, appName: string): Promise<string> => {
@@ -73,7 +75,7 @@ export const init = async (options: InitOptions): Promise<void> => {
   const settingsPath = path.join(directory, PROJECT_FILE_NAME);
   const isNew = Boolean(options.server) || !fs.existsSync(settingsPath);
   const settings = isNew
-    ? await createSettings(options, app.name, directory)
+    ? await createSettings(options, options.name ?? app.name, directory)
     : parseProjectSettings(settingsPath);
 
   const changedFiles: string[] = [];

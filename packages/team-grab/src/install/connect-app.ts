@@ -88,6 +88,9 @@ export const connectApp = (app: App, directory: string, projectLink: string): Co
         ? connectConfig(app.configPath, addToViteConfig, VITE_INSTRUCTIONS)
         : { changedFiles: [], instructions: VITE_INSTRUCTIONS };
     default:
-      return { changedFiles: [], instructions: describeOtherApp(app, projectLink) };
+      return {
+        changedFiles: [],
+        instructions: app.hasInjectStep ? null : describeOtherApp(app, projectLink),
+      };
   }
 };

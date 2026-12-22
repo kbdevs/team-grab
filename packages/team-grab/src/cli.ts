@@ -15,6 +15,7 @@ const HELP = `Let anyone with a preview link comment on the page, then hand the 
 Add it to a project
   team-grab init                     Put a Comment button on every preview deployment
     --deploy                         Create the comment server without asking
+    --name <name>                    What to call it, instead of the name in package.json
     --server <link>                  Use a comment server that is already there
   team-grab inject <folder>          Add the button to the pages a build wrote there, for
                                      sites that aren't Next.js or Vite. Previews only
@@ -77,7 +78,11 @@ const run = async (): Promise<void> => {
 
   switch (command) {
     case "init":
-      await init({ server: values.server, isDeployAllowed: values.deploy });
+      await init({
+        server: values.server,
+        isDeployAllowed: values.deploy,
+        name: values.name,
+      });
       return;
     case "inject":
       inject({ folder: commandArguments[0], previewBranch: values.branch });

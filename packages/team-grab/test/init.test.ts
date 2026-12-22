@@ -224,6 +224,21 @@ describe.concurrent("team-grab init", () => {
     expect(toolCalls.map(({ tool }) => tool)).toEqual(["npx", "npm"]);
   });
 
+  test("has nothing left to say to a site that already has the build step", async () => {
+    const app = createApp({
+      "package.json": JSON.stringify({
+        name: "old-name",
+        scripts: { build: "eleventy && team-grab inject _site" },
+        devDependencies: { "team-grab": "*" },
+      }),
+    });
+    const { output, toolCalls } = await app.run(["init", "--deploy", "--name", "Docs site"]);
+    expect(toolCalls).toHaveLength(1);
+    expect(toolCalls[0].config?.name).toMatch(/^team-grab-docs-site-[0-9a-f]{4}$/);
+    expect(output).toContain("Changed:\n  team-grab.json\n\nCommit this and push a branch.");
+    expect(output).not.toContain("by hand");
+  });
+
   test("works for a site without a package.json, as long as it's in a repository", async () => {
     const app = createApp({ "hugo.toml": "" });
     const refused = await app.run(["init", "--deploy"]);
