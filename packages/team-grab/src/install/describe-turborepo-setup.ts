@@ -5,6 +5,7 @@ import path from "node:path";
 // same branch and never for production.
 const HASHED_VARIABLES = [
   "TEAM_GRAB",
+  "TEAM_GRAB_KEY",
   "VERCEL_ENV",
   "VERCEL_GIT_COMMIT_REF",
   "NETLIFY",

@@ -1,18 +1,18 @@
 import type {} from "../preview-global.js";
-import { encodePreviewName } from "../encode-preview-name.js";
+import { getCommentEndpoint } from "../get-comment-endpoint.js";
 import { TEAM_GRAB_PATH_PREFIX, TEAM_GRAB_SCRIPT_NAME, type TeamGrabPreview } from "../protocol.js";
 
-// For pages this isn't bundled into. The tag points at <server>/<key>/<branch>/team-grab.js,
-// or leaves the branch out when whoever added it couldn't know.
+const SCRIPT_SUFFIX = `/${TEAM_GRAB_SCRIPT_NAME}`;
+
+// For pages this isn't bundled into. The tag points at the preview's link, with
+// the name of the script behind it.
 const readScriptTag = (): TeamGrabPreview | null => {
   const script = document.currentScript;
   if (!(script instanceof HTMLScriptElement) || !script.src) return null;
   const { origin, pathname } = new URL(script.src);
-  const [key, ...segments] = pathname.slice(1).split("/");
-  if (segments.pop() !== TEAM_GRAB_SCRIPT_NAME) return null;
+  if (!pathname.endsWith(SCRIPT_SUFFIX)) return null;
   return {
-    server: `${origin}/${key}`,
-    name: decodeURIComponent(segments.join("/")),
+    link: `${origin}${pathname.slice(0, -SCRIPT_SUFFIX.length)}`,
     hosts: script.dataset.hosts?.split(" "),
   };
 };
@@ -29,5 +29,5 @@ export const findEndpoint = (): string | null => {
       allowedHost.startsWith(".") ? hostname.endsWith(allowedHost) : hostname === allowedHost,
     ) ?? true;
   if (!isPreviewAddress) return null;
-  return `${preview.server}/${encodePreviewName(preview.name || host)}`;
+  return getCommentEndpoint(preview.link, host);
 };

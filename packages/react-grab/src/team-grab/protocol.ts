@@ -77,11 +77,10 @@ export interface TeamGrabSnapshot {
 
 // What an installed app knows about the preview it was built for.
 export interface TeamGrabPreview {
-  // The comment server, with a key that only opens this preview.
-  server: string;
-  // The branch, so comments stay when it is deployed again. Empty when the
-  // build can't tell; the page's address stands in for it.
-  name: string;
+  // The comment server, a key that only opens this preview, and the branch, so
+  // comments stay when it is deployed again. Ends after the key when the build
+  // can't tell the branch.
+  link: string;
   // The only hostnames where the button may appear. One that starts with a dot
   // stands for everything below it. Left out, any address will do.
   hosts?: string[];

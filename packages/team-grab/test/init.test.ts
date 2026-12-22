@@ -13,8 +13,6 @@ const { version }: { version: string } = JSON.parse(
   fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 );
 
-const PACKAGE_SPECIFIER = `https://github.com/kbdevs/team-grab/releases/download/v${version}/team-grab.tgz`;
-
 const VITE_CONFIG = `import { defineConfig } from "vite";
 
 export default defineConfig({
@@ -25,7 +23,8 @@ export default defineConfig({
 interface ToolCall {
   tool: string;
   arguments: string[];
-  config?: { name: string; vars: { PROJECT_KEY: string } };
+  config?: { name: string };
+  secrets?: { PROJECT_KEY: string };
   hasWorker?: boolean;
   hasOverlay?: boolean;
 }
@@ -57,6 +56,7 @@ const createApp = (files: Record<string, string>) => {
   return {
     directory,
     read: (fileName: string): string => fs.readFileSync(path.join(directory, fileName), "utf8"),
+    getKeyPath: (host: string): string => path.join(root, ".team-grab/keys", host),
     // Not spawnSync, so the tests in this file can run side by side.
     run: async (
       cliArguments: string[],
@@ -110,24 +110,32 @@ describe.concurrent("team-grab init", () => {
     const [deployCall, installCall] = toolCalls;
     expect(deployCall).toMatchObject({
       tool: "npx",
-      arguments: ["--yes", "wrangler@4", "deploy"],
+      arguments: ["--yes", "wrangler@4", "deploy", "--secrets-file", "secrets.json"],
       hasWorker: true,
       hasOverlay: true,
     });
     const name = deployCall.config?.name ?? "";
-    const projectKey = deployCall.config?.vars.PROJECT_KEY ?? "";
+    const projectKey = deployCall.secrets?.PROJECT_KEY ?? "";
     expect(name).toMatch(/^team-grab-acme-web-app-[0-9a-f]{4}$/);
     expect(projectKey).toMatch(/^[\w-]{22}$/);
+    // Wrangler prints the config, and people share what is in their terminal.
+    expect(JSON.stringify(deployCall.config)).not.toContain(projectKey);
+    expect(output).not.toContain(projectKey);
     expect(installCall).toEqual({
       tool: "npm",
-      arguments: ["install", "-D", `team-grab@${PACKAGE_SPECIFIER}`],
+      arguments: ["install", "-D", `team-grab@^${version}`],
     });
 
-    expect(JSON.parse(app.read("team-grab.json"))).toEqual({
-      server: `https://${name}.example.workers.dev/${projectKey}`,
-    });
+    const host = `${name}.example.workers.dev`;
+    expect(JSON.parse(app.read("team-grab.json"))).toEqual({ server: `https://${host}` });
     expect(app.read("vite.config.ts")).toContain("plugins: [teamGrab()]");
     expect(output).toContain("Changed:\n  package.json\n  team-grab.json\n  vite.config.ts");
+
+    const keyPath = app.getKeyPath(host);
+    expect(fs.statSync(keyPath).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(path.dirname(keyPath)).mode & 0o777).toBe(0o700);
+    expect(output).toContain(" key | npx vercel env add TEAM_GRAB_KEY");
+    expect((await app.run(["key"])).output).toBe(`${projectKey}\n`);
   });
 
   test("changes nothing the second time", async () => {
@@ -158,21 +166,30 @@ describe.concurrent("team-grab init", () => {
     const { status, output, toolCalls } = await app.run(["init"]);
     expect(status).toBe(1);
     expect(output).toContain("init --deploy");
-    expect(output).toContain("init --server <link>");
+    expect(output).toContain("init --server <address>");
     expect(toolCalls).toEqual([]);
   });
 
   test("uses a server that is already there", async () => {
     const app = createViteApp();
-    const wrongLink = await app.run(["init", "--server", "https://comments.example.com"]);
-    expect(wrongLink.status).toBe(1);
-    expect(wrongLink.output).toContain("isn’t a comment server link");
+    for (const [address, problem] of [
+      ["comments.example.com/secret", "isn’t complete"],
+      ["https://comments.example.com/secret", "is only https://comments.example.com."],
+    ]) {
+      const { status, output } = await app.run(["init", "--server", address]);
+      expect(status).toBe(1);
+      expect(output).toContain(problem);
+      expect(output).not.toContain("secret");
+    }
 
-    const { toolCalls } = await app.run(["init", "--server", "https://comments.example.com/key/"]);
+    const { toolCalls } = await app.run(["init", "--server", "https://comments.example.com/"]);
     expect(toolCalls.map(({ tool }) => tool)).toEqual(["npm"]);
     expect(JSON.parse(app.read("team-grab.json"))).toEqual({
-      server: "https://comments.example.com/key",
+      server: "https://comments.example.com",
     });
+    const { status, output } = await app.run(["key"]);
+    expect(status).toBe(1);
+    expect(output).toContain("doesn’t have the key to https://comments.example.com.");
   });
 
   test.each([
@@ -209,19 +226,21 @@ describe.concurrent("team-grab init", () => {
     const withoutTurborepo = await createViteApp().run(["init", "--deploy"]);
     expect(withoutTurborepo.output).not.toContain("turbo.json");
     const { output } = await createViteApp({ "turbo.json": "{}" }).run(["init", "--deploy"]);
-    expect(output).toContain('"env": ["TEAM_GRAB", "VERCEL_ENV", ');
+    expect(output).toContain('"env": ["TEAM_GRAB", "TEAM_GRAB_KEY", "VERCEL_ENV", ');
     expect(output).toContain('"passThroughEnv": ["VERCEL_URL", ');
   });
 
   test("tells other kinds of app what to add to their build, or to their pages", async () => {
     const app = createApp({ "package.json": JSON.stringify({ name: "blog" }) });
     const { output, toolCalls } = await app.run(["init", "--deploy"]);
-    const { server } = JSON.parse(app.read("team-grab.json"));
     expect(output).toContain("\n  && team-grab inject dist\n");
-    expect(output).toContain(
-      `<script async src="${getPreviewLink(server, "")}/team-grab.js"></script>`,
-    );
+    expect(output).toMatch(/This prints it:\n\n  .* script\n/);
     expect(toolCalls.map(({ tool }) => tool)).toEqual(["npx", "npm"]);
+
+    const { server } = JSON.parse(app.read("team-grab.json"));
+    const siteLink = getPreviewLink({ server, projectKey: "the-key" }, "");
+    const script = await app.run(["script"], { TEAM_GRAB_KEY: "the-key" });
+    expect(script.output).toBe(`${siteLink}/team-grab.js\n`);
   });
 
   test("has nothing left to say to a site that already has the build step", async () => {
@@ -235,7 +254,7 @@ describe.concurrent("team-grab init", () => {
     const { output, toolCalls } = await app.run(["init", "--deploy", "--name", "Docs site"]);
     expect(toolCalls).toHaveLength(1);
     expect(toolCalls[0].config?.name).toMatch(/^team-grab-docs-site-[0-9a-f]{4}$/);
-    expect(output).toContain("Changed:\n  team-grab.json\n\nCommit this and push a branch.");
+    expect(output).toContain("Changed:\n  team-grab.json\n\nGive your host the key");
     expect(output).not.toContain("by hand");
   });
 
@@ -249,7 +268,7 @@ describe.concurrent("team-grab init", () => {
     execFileSync("git", ["init", "--quiet"], { cwd: app.directory });
     const { status, output, toolCalls } = await app.run(["init", "--deploy"]);
     expect(status, output).toBe(0);
-    expect(output).toContain(`\n  && npx --yes ${PACKAGE_SPECIFIER} inject dist\n`);
+    expect(output).toContain(`\n  && npx --yes team-grab@${version} inject dist\n`);
     expect(toolCalls.map(({ tool }) => tool)).toEqual(["npx"]);
     expect(fs.readdirSync(app.directory).sort()).toEqual([".git", "hugo.toml", "team-grab.json"]);
   });
@@ -274,7 +293,7 @@ describe.concurrent("team-grab init", () => {
     const { status, output, toolCalls } = await app.run(["init", "--deploy"]);
     expect(status, output).toBe(0);
     // `next start` reads the config after development packages may be gone.
-    expect(toolCalls[1].arguments).toEqual(["install", `team-grab@${PACKAGE_SPECIFIER}`]);
+    expect(toolCalls[1].arguments).toEqual(["install", `team-grab@^${version}`]);
     expect(fs.readdirSync(app.directory).sort()).toEqual(expectedFiles);
     expect(app.read("next.config.mjs")).toContain("export default withTeamGrab({});");
   });
@@ -302,20 +321,59 @@ describe.concurrent("team-grab deploy", () => {
     expect(status, output).toBe(0);
     expect(toolCalls).toHaveLength(1);
     expect(toolCalls[0].config).toEqual(firstCalls[0].config);
+    expect(toolCalls[0].secrets).toEqual(firstCalls[0].secrets);
   });
 
   test("asks for the name of a server on its own domain", async () => {
     const app = createViteApp({
-      "team-grab.json": JSON.stringify({ server: "https://comments.acme.com/key" }),
+      "team-grab.json": JSON.stringify({ server: "https://comments.acme.com" }),
     });
-    const refused = await app.run(["deploy"]);
+    const environment = { TEAM_GRAB_KEY: "the-key" };
+    const refused = await app.run(["deploy"], environment);
     expect(refused.status).toBe(1);
     expect(refused.output).toContain("deploy --name");
-    const { toolCalls } = await app.run(["deploy", "--name", "team-grab-acme"]);
-    expect(toolCalls[0].config).toMatchObject({
-      name: "team-grab-acme",
-      vars: { PROJECT_KEY: "key" },
+    const { toolCalls } = await app.run(["deploy", "--name", "team-grab-acme"], environment);
+    expect(toolCalls[0].config?.name).toBe("team-grab-acme");
+    expect(toolCalls[0].secrets).toEqual({ PROJECT_KEY: "the-key" });
+  });
+
+  test("leaves the server alone on a computer that doesn't have the key", async () => {
+    const app = createViteApp({
+      "team-grab.json": JSON.stringify({ server: "https://team-grab-x.example.workers.dev" }),
     });
+    const { status, output, toolCalls } = await app.run(["deploy"]);
+    expect(status).toBe(1);
+    expect(output).toContain("Set it as TEAM_GRAB_KEY.");
+    expect(toolCalls).toEqual([]);
+  });
+
+  test("notices when Wrangler is signed in to another account", async () => {
+    const server = "https://team-grab-x.my-account.workers.dev";
+    const app = createViteApp({ "team-grab.json": JSON.stringify({ server }) });
+    const { status, output } = await app.run(["deploy", "--new-key"]);
+    expect(status).toBe(1);
+    expect(output).toContain("there is a new one at https://team-grab-x.example.workers.dev");
+    expect((await app.run(["key"])).status).toBe(1);
+  });
+
+  test("replaces the key without showing it", async () => {
+    const app = createViteApp();
+    await app.run(["init", "--deploy"]);
+    const { output: oldKey } = await app.run(["key"]);
+
+    const failed = await app.run(["deploy", "--new-key"], { STAND_IN_DEPLOY_FAILS: "true" });
+    expect(failed.status).toBe(1);
+    expect((await app.run(["key"])).output).toBe(oldKey);
+
+    const { status, output, toolCalls } = await app.run(["deploy", "--new-key"]);
+    expect(status, output).toBe(0);
+    const newKey = toolCalls[0].secrets?.PROJECT_KEY ?? "";
+    expect(newKey).toMatch(/^[\w-]{22}$/);
+    expect(newKey).not.toBe(oldKey.trim());
+    expect(output).not.toContain(newKey);
+    expect(output).toContain("The old one no longer works");
+    expect((await app.run(["key"])).output).toBe(`${newKey}\n`);
+    expect((await app.run(["deploy"])).toolCalls[0].secrets).toEqual({ PROJECT_KEY: newKey });
   });
 
   test("points to init in a project without a server", async () => {

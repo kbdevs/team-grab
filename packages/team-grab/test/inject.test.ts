@@ -7,16 +7,17 @@ import { getPreviewLink } from "../src/project/get-preview-link.js";
 import { createStateDirectory } from "./start-server.js";
 
 const cliPath = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
-const SERVER = "https://comments.example.com/the-project-key";
+const PROJECT = { server: "https://comments.example.com", projectKey: "the-project-key" };
 const PREVIEW = {
+  TEAM_GRAB_KEY: PROJECT.projectKey,
   CF_PAGES: "1",
   CF_PAGES_BRANCH: "feature/nav",
   CF_PAGES_URL: "https://a1b2c3.my-app.pages.dev",
 };
 const PRODUCTION = { ...PREVIEW, CF_PAGES_BRANCH: "main" };
-const SCRIPT_TAG = `<script async src="${getPreviewLink(SERVER, "feature/nav")}/feature%2Fnav/team-grab.js" data-hosts=".my-app.pages.dev"></script>`;
+const SCRIPT_TAG = `<script async src="${getPreviewLink(PROJECT, "feature/nav")}/team-grab.js" data-hosts=".my-app.pages.dev"></script>`;
 
-const SETTINGS = { "team-grab.json": JSON.stringify({ server: SERVER }) };
+const SETTINGS = { "team-grab.json": JSON.stringify({ server: PROJECT.server }) };
 
 const createSite = (files: Record<string, string | Buffer>, settings: object = SETTINGS) => {
   const directory = createStateDirectory();
@@ -35,7 +36,10 @@ const createSite = (files: Record<string, string | Buffer>, settings: object = S
         execFile(
           process.execPath,
           [cliPath, "inject", ...cliArguments],
-          { cwd: directory, env: { PATH: process.env.PATH, ...environment } },
+          {
+            cwd: directory,
+            env: { PATH: process.env.PATH, TEAM_GRAB_HOME: directory, ...environment },
+          },
           (error, stdout, stderr) =>
             resolve({ status: Number(error?.code ?? 0), output: `${stdout}${stderr}` }),
         );
@@ -106,9 +110,9 @@ test("running it again swaps the button instead of adding another", async () => 
 
 test("takes the branch by hand on a host it doesn't know", async () => {
   const site = createSite({ "out/index.html": "<html><head></head></html>" });
-  await site.inject(["out", "--branch", "feature/nav"], {});
+  await site.inject(["out", "--branch", "feature/nav"], { TEAM_GRAB_KEY: PROJECT.projectKey });
   const page = site.read("out/index.html").toString();
-  expect(page).toContain(`${getPreviewLink(SERVER, "feature/nav")}/feature%2Fnav/team-grab.js"`);
+  expect(page).toContain(`${getPreviewLink(PROJECT, "feature/nav")}/team-grab.js"`);
   expect(page).not.toContain("data-hosts");
 });
 
@@ -123,7 +127,11 @@ test("says what is missing", async () => {
 
   // The site itself is fine, so its deployment should go through.
   const withoutServer = createSite({ "out/index.html": "<html><head></head></html>" }, {});
-  const { status, output } = await withoutServer.inject(["out"], PREVIEW);
-  expect(status).toBe(0);
-  expect(output).toContain("Run npx team-grab init");
+  const serverResult = await withoutServer.inject(["out"], PREVIEW);
+  expect(serverResult.status).toBe(0);
+  expect(serverResult.output).toContain("Run npx team-grab init");
+  const keyResult = await site.inject(["out"], { ...PREVIEW, TEAM_GRAB_KEY: "" });
+  expect(keyResult.status).toBe(0);
+  expect(keyResult.output).toContain("settings for previews as TEAM_GRAB_KEY");
+  expect(site.read("out/index.html").toString()).toBe("<html><head></head></html>");
 });

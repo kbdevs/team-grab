@@ -3,19 +3,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { COMMON_PRODUCTION_BRANCHES, PACKAGE_NAME, PROJECT_FILE_NAME } from "../constants.js";
 import { connectApp } from "../install/connect-app.js";
+import { describeKeySetup } from "../install/describe-key-setup.js";
 import { describeTurborepoSetup } from "../install/describe-turborepo-setup.js";
 import { findApp } from "../install/find-app.js";
 import { installPackage } from "../install/install-package.js";
 import { createCommentServer } from "../project/create-comment-server.js";
-import { parseServerLink } from "../project/parse-server-link.js";
+import { parseServerAddress } from "../project/parse-server-address.js";
 import { parseProjectSettings, type ProjectSettings } from "../project/project-settings.js";
 import { CliError } from "../utils/cli-error.js";
 import { confirm } from "../utils/confirm.js";
 import { getCliCommand } from "../utils/get-cli-command.js";
-import { getPackageSpecifier } from "../utils/get-package-specifier.js";
 
 interface InitOptions {
-  // Use a comment server that is already there.
+  // The address of a comment server that is already there.
   server: string | undefined;
   // Put one on the user's Cloudflare account without asking first.
   isDeployAllowed: boolean;
@@ -24,7 +24,7 @@ interface InitOptions {
 }
 
 const chooseServer = async (options: InitOptions, appName: string): Promise<string> => {
-  if (options.server) return parseServerLink(options.server);
+  if (options.server) return parseServerAddress(options.server);
   if (options.isDeployAllowed) return createCommentServer(appName);
   if (!process.stdin.isTTY) {
     throw new CliError(
@@ -32,7 +32,7 @@ const chooseServer = async (options: InitOptions, appName: string): Promise<stri
         "Comments need a place to live. Choose one:",
         `  ${getCliCommand()} init --deploy`,
         "    Puts a small comment server on your Cloudflare account. It fits the free plan.",
-        `  ${getCliCommand()} init --server <link>`,
+        `  ${getCliCommand()} init --server <address>`,
         "    Uses one that is already there.",
       ].join("\n"),
     );
@@ -82,7 +82,7 @@ export const init = async (options: InitOptions): Promise<void> => {
   if (app.hasPackageJson && !app.isPackageInstalled) {
     installPackage({
       directory,
-      packageSpecifier: `${PACKAGE_NAME}@${getPackageSpecifier()}`,
+      packageSpecifier: `${PACKAGE_NAME}@^${process.env.VERSION}`,
       // A Next.js server reads its config again when it starts, after some
       // deployments have thrown the development packages out.
       isDevelopmentOnly: app.framework !== "next",
@@ -93,7 +93,7 @@ export const init = async (options: InitOptions): Promise<void> => {
     fs.writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
     changedFiles.push(settingsPath);
   }
-  const result = connectApp(app, directory, settings.server);
+  const result = connectApp(app, directory);
   changedFiles.push(...result.changedFiles);
 
   const turborepoInstructions =
@@ -106,10 +106,11 @@ export const init = async (options: InitOptions): Promise<void> => {
       : "Team Grab was already set up here, so nothing changed.",
     result.instructions,
     turborepoInstructions,
-    result.instructions || turborepoInstructions
-      ? "Then commit it and push a branch, and its preview gets a Comment button."
-      : "Commit this and push a branch. Its preview gets a Comment button, and production stays as it is.",
-    `Then have your agent run this on that branch and make the changes:\n  ${getCliCommand()} comments`,
+    isNew && describeKeySetup(),
+    isNew || result.instructions || turborepoInstructions
+      ? "Then commit the changes and push a branch. Its preview gets a Comment button, and production stays as it is."
+      : null,
+    `Your agent reads the comments with this, on the branch the preview was built from:\n  ${getCliCommand()} comments\nOn a computer that doesn’t have the key, add the link of the preview behind it.`,
   ];
   console.log(`\n${sections.filter(Boolean).join("\n\n")}`);
 };

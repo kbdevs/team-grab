@@ -1,13 +1,14 @@
 import type { TeamGrabPreview } from "../../../react-grab/src/team-grab/protocol.js";
-import { PACKAGE_NAME, PROJECT_FILE_NAME } from "../constants.js";
+import { KEY_VARIABLE, PACKAGE_NAME, PROJECT_FILE_NAME } from "../constants.js";
 import { getPreviewLink } from "../project/get-preview-link.js";
-import { parseServerLink } from "../project/parse-server-link.js";
+import { parseServerAddress } from "../project/parse-server-address.js";
 import { readProjectSettings, type ProjectSettings } from "../project/project-settings.js";
+import { readProjectKey } from "../project/read-project-key.js";
 import { getGitBranch } from "../utils/get-git-branch.js";
 import { detectPreviewBuild } from "./detect-preview-build.js";
 
 export interface TeamGrabOptions {
-  /** The project's link on its comment server. Read from team-grab.json by default. */
+  /** The address of the project's comment server. Read from team-grab.json by default. */
   server?: string;
   /**
    * A branch that is live, next to main and master. Only matters on Cloudflare, which doesn't tell
@@ -41,7 +42,7 @@ const announce = (message: string): void => {
 const readSettings = (options: TeamGrabOptions, directory: string): Partial<ProjectSettings> => {
   const settings = readProjectSettings(directory);
   return {
-    server: options.server ? parseServerLink(options.server) : settings?.server,
+    server: options.server ? parseServerAddress(options.server) : settings?.server,
     productionBranch: options.productionBranch ?? settings?.productionBranch,
   };
 };
@@ -63,10 +64,16 @@ export const readPreview = (options: TeamGrabOptions, directory: string): Previe
         message: `Team Grab is off: there is no ${PROJECT_FILE_NAME} to say where comments go. Run npx ${PACKAGE_NAME} init to add one.`,
       };
     }
+    const projectKey = readProjectKey(server);
+    if (!projectKey) {
+      return {
+        preview: null,
+        message: `Team Grab is off: this build doesn’t have the key to your comments. Add it to your host’s settings for previews as ${KEY_VARIABLE}. On the computer that set this up, npx ${PACKAGE_NAME} key prints it.`,
+      };
+    }
     return {
       preview: {
-        server: getPreviewLink(server, build.branch),
-        name: build.branch,
+        link: getPreviewLink({ server, projectKey }, build.branch),
         hosts: build.hosts,
       },
       message: `Team Grab: comments are on for this preview${build.branch && ` of ${build.branch}`}.`,

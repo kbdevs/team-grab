@@ -1,10 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { PACKAGE_NAME } from "../constants.js";
-import { createScriptTag } from "../pages/create-script-tag.js";
 import { canInjectIntoNext } from "../plugins/can-inject-into-next.js";
-import { getPreviewLink } from "../project/get-preview-link.js";
-import { getPackageSpecifier } from "../utils/get-package-specifier.js";
+import { getCliCommand } from "../utils/get-cli-command.js";
 import { addToInstrumentationClient } from "./add-to-instrumentation-client.js";
 import { addToNextConfig } from "./add-to-next-config.js";
 import { addToViteConfig } from "./add-to-vite-config.js";
@@ -35,9 +33,11 @@ const VITE_INSTRUCTIONS = `One thing left to do by hand. Add the plugin to your 
     plugins: [teamGrab()],
   });`;
 
-const describeOtherApp = ({ hasPackageJson }: App, projectLink: string): string => {
-  const command = hasPackageJson ? PACKAGE_NAME : `npx --yes ${getPackageSpecifier()}`;
-  const scriptTag = createScriptTag({ server: getPreviewLink(projectLink, ""), name: "" });
+const describeOtherApp = ({ hasPackageJson }: App): string => {
+  // Without a package.json nothing else keeps a build on the same version.
+  const command = hasPackageJson
+    ? PACKAGE_NAME
+    : `npx --yes ${PACKAGE_NAME}@${process.env.VERSION}`;
   return `One thing left to do by hand, because this isn’t a Next.js or Vite app.
 
 If its build writes HTML files, add this to the end of ${hasPackageJson ? "the build script in package.json" : "your build command"}, with the folder those files end up in:
@@ -46,9 +46,9 @@ If its build writes HTML files, add this to the end of ${hasPackageJson ? "the b
 
 That puts the button on every page of a preview, and does nothing in production.
 
-If a server makes the pages instead, add this to them on previews and leave it out of production:
+If a server makes the pages instead, have it add a script tag to them on previews, <script async src="…"></script>, and nothing in production. Keep the address of the script in a variable that only previews have, because it lets people comment. This prints it:
 
-  ${scriptTag}`;
+  ${getCliCommand()} script`;
 };
 
 const connectConfig = (
@@ -79,7 +79,7 @@ const connectNext = ({ configPath }: App, directory: string): ConnectResult => {
 };
 
 // Edits the app's config, or explains the edit when it can't be made safely.
-export const connectApp = (app: App, directory: string, projectLink: string): ConnectResult => {
+export const connectApp = (app: App, directory: string): ConnectResult => {
   switch (app.framework) {
     case "next":
       return connectNext(app, directory);
@@ -90,7 +90,7 @@ export const connectApp = (app: App, directory: string, projectLink: string): Co
     default:
       return {
         changedFiles: [],
-        instructions: app.hasInjectStep ? null : describeOtherApp(app, projectLink),
+        instructions: app.hasInjectStep ? null : describeOtherApp(app),
       };
   }
 };

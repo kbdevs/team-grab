@@ -4,6 +4,8 @@ import { deploy } from "./commands/deploy.js";
 import { init } from "./commands/init.js";
 import { inject } from "./commands/inject.js";
 import { listComments } from "./commands/list-comments.js";
+import { printKey } from "./commands/print-key.js";
+import { printScriptAddress } from "./commands/print-script-address.js";
 import { share } from "./commands/share.js";
 import { updateComment } from "./commands/update-comment.js";
 import { CliError } from "./utils/cli-error.js";
@@ -16,11 +18,15 @@ Add it to a project
   team-grab init                     Put a Comment button on every preview deployment
     --deploy                         Create the comment server without asking
     --name <name>                    What to call it, instead of the name in package.json
-    --server <link>                  Use a comment server that is already there
+    --server <address>               Use a comment server that is already there
+  team-grab key                      Print the key your host needs to build previews
   team-grab inject <folder>          Add the button to the pages a build wrote there, for
                                      sites that aren't Next.js or Vite. Previews only
     --branch <name>                  The branch, on a host Team Grab doesn't know
+  team-grab script                   Print the address of the button's script, for sites
+                                     where a server makes the pages
   team-grab deploy                   Update the project's comment server
+    --new-key                        Replace its key, so the old one stops working
     --name <name>                    Its name on Cloudflare, if it has its own domain
 
 Share an app you're running
@@ -57,6 +63,7 @@ const run = async (): Promise<void> => {
       json: { type: "boolean", default: false },
       local: { type: "boolean", default: false },
       name: { type: "string" },
+      "new-key": { type: "boolean", default: false },
       "no-tunnel": { type: "boolean", default: false },
       port: { type: "string", default: "0" },
       server: { type: "string" },
@@ -87,8 +94,14 @@ const run = async (): Promise<void> => {
     case "inject":
       inject({ folder: commandArguments[0], previewBranch: values.branch });
       return;
+    case "key":
+      printKey();
+      return;
+    case "script":
+      printScriptAddress();
+      return;
     case "deploy":
-      await deploy(values.name);
+      await deploy({ name: values.name, isKeyReplaced: values["new-key"] });
       return;
     case "comments":
       await listComments({

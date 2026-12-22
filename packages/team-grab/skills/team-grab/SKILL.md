@@ -15,30 +15,33 @@ Everyone who opens a preview gets React Grab in the page. They pick an element
 and write a comment. You read the comments, make the changes, and resolve them.
 
 A `team-grab.json` in the project means its preview deployments already have the
-Comment button. Commands below are run in the project folder. `npx team-grab`
-only works where the package is installed. Anywhere else, use the link from the
-first command below in its place, because npm may have something else by that
-name.
+Comment button. Commands below are run in the project folder.
 
 ## Add it to preview deployments
 
 ```bash
-npx --yes https://github.com/kbdevs/team-grab/releases/latest/download/team-grab.tgz init --deploy
+npx team-grab init --deploy
 ```
 
 This puts a comment server on the user's Cloudflare account, so ask before you
-run it. If the user already has one, use `init --server <link>` instead. If
+run it. If the user already has one, use `init --server <address>` instead. If
 Wrangler isn't signed in, run `npx wrangler@4 login`, which opens the user's
 browser. If the user has several Cloudflare accounts, ask which one and set
 `CLOUDFLARE_ACCOUNT_ID`.
+
+Builds of previews need the key to the comments, as `TEAM_GRAB_KEY` in the
+host's settings for previews. `init` prints a command for each host that passes
+the key along without showing it. Use those, and don't print the key, commit it
+or put it in a message.
 
 `init` lists the files it changed and anything it couldn't change itself. For a
 site that isn't made with Next.js or Vite, that is one step at the end of its
 build: `team-grab inject <folder with the HTML files>`.
 
 Production builds are left alone. Commit, push a branch and check that its
-preview has the button. If it doesn't, the host may not say that the build is a
-preview. Set `TEAM_GRAB=on` for preview builds, or pass the branch with the
+preview has the button. If it doesn't, read the build log. Team Grab says there
+when the key is missing. If it says nothing, the host may not say that the build
+is a preview. Set `TEAM_GRAB=on` for preview builds, or pass the branch with the
 `previewBranch` option of the plugin.
 
 ## Share an app that is running
@@ -62,8 +65,9 @@ Anyone with the link can open the app. If the user wants to limit that, add
 
 1. List them with `npx team-grab comments`. That reads the comments of
    the branch that is checked out. Add `--branch <name>` for another one, or a
-   preview link if that is what you were given. For an app shared from this
-   machine, the command that shares it says what to run.
+   preview link if that is what you were given. If this computer doesn't have the
+   key, the link is all you need, unless the preview asks people to sign in. For
+   an app shared from this machine, the command that shares it says what to run.
 2. Find the code. On a dev server each comment names the component and file. A
    deployed preview can't, so search the source for the `text` line first, then
    for the ids and class names in the `selector` line.

@@ -9,13 +9,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { test as baseTest, type BrowserContext, type Locator, type Page } from "@playwright/test";
-import { getPreviewLink } from "../src/project/get-preview-link.js";
+import { getPreviewLink, type CommentProject } from "../src/project/get-preview-link.js";
 import { startCommentServer } from "../test/start-comment-server.js";
 import {
   BRANCH_PLACEHOLDER,
   BUILT_SITE_VARIABLE,
   PICK_OFFSET_PX,
-  PROJECT_LINK_PLACEHOLDER,
+  PROJECT_PLACEHOLDER,
   TOOLBAR_SETTLE_MS,
 } from "./constants.js";
 
@@ -31,6 +31,8 @@ interface Preview {
   endpoint: string;
   // Runs the command line the way an agent does: another process, same folder.
   runCli: (...cliArguments: string[]) => Promise<string>;
+  // On a computer that was never given the project's key.
+  runCliWithoutKey: (...cliArguments: string[]) => Promise<string>;
 }
 
 interface SiteControls {
@@ -66,15 +68,19 @@ export interface WorkerOptions {
 }
 
 interface WorkerFixtures extends WorkerOptions {
-  projectLink: string;
+  project: CommentProject;
 }
 
 const createCliRunner =
-  (directory: string): Preview["runCli"] =>
+  (directory: string, projectKey: string): Preview["runCli"] =>
   async (...cliArguments) => {
     const { stdout } = await runFile(process.execPath, [cliPath, ...cliArguments], {
       cwd: directory,
-      env: { ...process.env, TEAM_GRAB_HOME: path.join(directory, "state") },
+      env: {
+        ...process.env,
+        TEAM_GRAB_HOME: path.join(directory, "state"),
+        TEAM_GRAB_KEY: projectKey,
+      },
     });
     return stdout;
   };
@@ -143,15 +149,15 @@ export const test = baseTest.extend<Fixtures, WorkerFixtures>({
     await context.close();
   },
 
-  projectLink: [
+  project: [
     async ({ mode }, use) => {
       if (mode === "shared") {
-        await use("");
+        await use({ server: "", projectKey: "" });
         return;
       }
       const overlaySource = fs.readFileSync(overlayPath, "utf8");
-      const { projectLink, stop } = await startCommentServer({ overlaySource });
-      await use(projectLink);
+      const { project, stop } = await startCommentServer({ overlaySource });
+      await use(project);
       await stop();
     },
     { scope: "worker" },
@@ -174,12 +180,13 @@ export const test = baseTest.extend<Fixtures, WorkerFixtures>({
       cleanups.push(() => cli.kill());
       const [output] = await once(cli.stdout, "data");
       const url = /http:\/\/localhost:\d+/.exec(String(output))?.[0] ?? "";
-      return { url, endpoint: `${url}/__team-grab`, runCli: createCliRunner(directory) };
+      const runCli = createCliRunner(directory, "");
+      return { url, endpoint: `${url}/__team-grab`, runCli, runCliWithoutKey: runCli };
     });
     for (const cleanup of cleanups) cleanup();
   },
 
-  site: async ({ mode, projectLink, sharePreview, workFolder }, use) => {
+  site: async ({ mode, project, sharePreview, workFolder }, use) => {
     if (mode === "shared") {
       const server = await serveSite(siteDirectory, (contents) => contents);
       const preview = await sharePreview(String(server.port));
@@ -192,19 +199,18 @@ export const test = baseTest.extend<Fixtures, WorkerFixtures>({
     execFileSync("git", ["init", "--quiet", "--initial-branch", branch], { cwd: workFolder });
     fs.writeFileSync(
       path.join(workFolder, "team-grab.json"),
-      JSON.stringify({ server: projectLink }),
+      JSON.stringify({ server: project.server }),
     );
-    const previewLink = getPreviewLink(projectLink, branch);
+    const endpoint = getPreviewLink(project, branch);
     const builtSiteDirectory = process.env[BUILT_SITE_VARIABLE] ?? "";
     const server = await serveSite(builtSiteDirectory, (contents) =>
-      contents
-        .replaceAll(getPreviewLink(PROJECT_LINK_PLACEHOLDER, BRANCH_PLACEHOLDER), previewLink)
-        .replaceAll(BRANCH_PLACEHOLDER, branch),
+      contents.replaceAll(getPreviewLink(PROJECT_PLACEHOLDER, BRANCH_PLACEHOLDER), endpoint),
     );
     await use({
       url: `http://localhost:${server.port}`,
-      endpoint: `${previewLink}/${branch}`,
-      runCli: createCliRunner(workFolder),
+      endpoint,
+      runCli: createCliRunner(workFolder, project.projectKey),
+      runCliWithoutKey: createCliRunner(workFolder, ""),
       ...server.controls,
     });
     server.stop();

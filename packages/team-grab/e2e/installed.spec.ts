@@ -12,11 +12,7 @@ import {
   test,
 } from "./fixtures.js";
 
-test("an agent finds the comments from the branch, or from the preview's link", async ({
-  page,
-  site,
-  workFolder,
-}) => {
+test("an agent finds the comments from the branch", async ({ page, site, workFolder }) => {
   await openPreview(page, site.url);
   await postComment(page, "#title", "Shorter, please");
   expect(await site.runCli("comments")).toContain("> Shorter, please");
@@ -27,15 +23,34 @@ test("an agent finds the comments from the branch, or from the preview's link", 
   expect(otherBranchGuide).toContain("# 0 comments to work on");
   expect(otherBranchGuide).toContain(`comments --branch ${branch}`);
 
-  const linkGuide = await site.runCli("comments", `${site.url}/cart.html`);
-  expect(linkGuide).toContain("> Shorter, please");
-  expect(linkGuide).toContain(`--branch ${branch} resolve 1`);
   await page.request.post(`${site.endpoint}/comments`, {
     data: { text: "Left on a deployment that is gone", page: "/" },
     headers: { origin: "http://localhost:9" },
   });
-  expect(await site.runCli("comments", "http://localhost:9")).toContain("> Left on a deployment");
+  const goneGuide = await site.runCli("comments", "http://localhost:9");
+  expect(goneGuide).toContain("> Left on a deployment");
+  expect(goneGuide).toContain(`--branch ${branch} resolve 1`);
   await site.runCli("resolve", "1", "Cut it in half", "--branch", branch);
+  await expect(getPin(page, 1)).toBeHidden();
+});
+
+test("an agent without the project's key works from the link of the preview", async ({
+  page,
+  site,
+}) => {
+  const getError = async (...cliArguments: string[]): Promise<string> =>
+    (await site.runCliWithoutKey(...cliArguments).catch((error) => error)).stderr;
+  expect(await getError("comments")).toContain("Add --url with the link of a preview");
+  expect(await getError("comments", "localhost:9")).toContain("There is no Comment button on");
+
+  const link = `${site.url}/cart.html`;
+  expect(await site.runCliWithoutKey("comments", link)).toContain("# 0 comments to work on");
+  await openPreview(page, site.url);
+  await postComment(page, "#title", "Shorter, please");
+  const guide = await site.runCliWithoutKey("comments", link);
+  expect(guide).toContain("> Shorter, please");
+  expect(guide).toContain(`--url ${link} resolve 1`);
+  await site.runCliWithoutKey("resolve", "1", "Cut it in half", "--url", link);
   await expect(getPin(page, 1)).toBeHidden();
 });
 
@@ -60,8 +75,8 @@ test("explains what is wrong when a link or a branch has no comments", async ({ 
     expect(failure.stderr).not.toContain("    at ");
     return failure.stderr;
   };
-  expect(await getError("comments", site.url)).toContain(
-    `Nobody has commented on ${site.url} yet.`,
+  expect(await getError("comments", "http://localhost:11")).toContain(
+    "Nobody has commented on http://localhost:11 yet.",
   );
   expect(await getError("resolve", "4")).toContain("There is no comment 4.");
   expect(await getError("comments", "--local")).toContain("nothing has been shared from it");
@@ -138,16 +153,18 @@ test("asks less often once nobody is using the page, and right away when they're
 test("a script tag from the comment server does the same for sites without a build", async ({
   page,
   site,
-  projectLink,
+  project,
 }) => {
   site.addPage(
     "/plain.html",
-    `<!doctype html><h1 id="title">Plain page</h1><script async src="${getPreviewLink(projectLink, "")}/team-grab.js"></script>`,
+    `<!doctype html><h1 id="title">Plain page</h1><script async src="${getPreviewLink(project, "")}/team-grab.js"></script>`,
   );
   await openPreview(page, `${site.url}/plain.html`);
   await postComment(page, "#title", "No build needed");
   await expect(getPin(page, 1)).toBeVisible();
-  expect(await site.runCli("comments", `${site.url}/plain.html`)).toContain("> No build needed");
+  const link = `${site.url}/plain.html`;
+  expect(await site.runCli("comments", link)).toContain("> No build needed");
+  expect(await site.runCliWithoutKey("comments", link)).toContain("> No build needed");
 });
 
 test("a page some other tool built comments on its branch once it went through inject", async ({

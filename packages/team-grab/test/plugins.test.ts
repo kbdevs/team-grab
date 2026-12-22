@@ -9,14 +9,14 @@ import { getPreviewLink } from "../src/project/get-preview-link.js";
 import { createStateDirectory } from "./start-server.js";
 
 const PREVIEW = {
+  TEAM_GRAB_KEY: "the-project-key",
   VERCEL: "1",
   VERCEL_ENV: "preview",
   VERCEL_GIT_COMMIT_REF: "fix-nav",
   VERCEL_URL: "my-app-a1b2c3.vercel.app",
 };
 const PRODUCTION = { VERCEL: "1", VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: "main" };
-const PROJECT_KEY = "the-project-key";
-const SERVER = `https://comments.example.com/${PROJECT_KEY}`;
+const PROJECT = { server: "https://comments.example.com", projectKey: "the-project-key" };
 const overlayPath = fileURLToPath(new URL("../dist/overlay.js", import.meta.url));
 
 const setEnvironment = (environment: Record<string, string>): void => {
@@ -38,6 +38,7 @@ let consoleOutput: string[] = [];
 beforeEach(() => {
   consoleOutput = [];
   vi.stubEnv("TEAM_GRAB_ANNOUNCED", undefined);
+  vi.stubEnv("TEAM_GRAB_HOME", createStateDirectory());
   vi.spyOn(console, "log").mockImplementation((message) => consoleOutput.push(String(message)));
   return () => {
     vi.unstubAllEnvs();
@@ -82,12 +83,12 @@ describe("the Vite plugin", () => {
 
   test("adds the overlay to a preview, off to the side", async () => {
     setEnvironment(PREVIEW);
-    const files = await buildSite(createSite(), [teamGrab({ server: SERVER })]);
+    const files = await buildSite(createSite(), [teamGrab({ server: PROJECT.server })]);
     const overlay = [...files].find(([fileName]) => /overlay-.*\.js$/.test(fileName));
     expect(overlay?.[1].length).toBeGreaterThan(fs.statSync(overlayPath).size / 2);
     const entry = [...files].find(([fileName]) => /index-.*\.js$/.test(fileName));
-    expect(entry?.[1]).toContain(getPreviewLink(SERVER, "fix-nav"));
-    expect([...files.values()].join()).not.toContain(PROJECT_KEY);
+    expect(entry?.[1]).toContain(getPreviewLink(PROJECT, "fix-nav"));
+    expect([...files.values()].join()).not.toContain(PROJECT.projectKey);
     expect(entry?.[1].length).toBeLessThan(5_000);
     expect(consoleOutput).toEqual(["Team Grab: comments are on for this preview of fix-nav."]);
   });
@@ -95,7 +96,7 @@ describe("the Vite plugin", () => {
   test("leaves a production build exactly as it is without the plugin", async () => {
     setEnvironment(PRODUCTION);
     const root = createSite();
-    const files = await buildSite(root, [teamGrab({ server: SERVER })]);
+    const files = await buildSite(root, [teamGrab({ server: PROJECT.server })]);
     expect(files).toEqual(await buildSite(root, []));
     expect(consoleOutput).toEqual([]);
   });
@@ -103,7 +104,7 @@ describe("the Vite plugin", () => {
   test("stays out of server code and stylesheets", async () => {
     setEnvironment(PREVIEW);
     const root = createSite();
-    const plugins = [teamGrab({ server: SERVER })];
+    const plugins = [teamGrab({ server: PROJECT.server })];
     const serverFiles = await buildSite(root, plugins, { ssr: "server.js" });
     expect([...serverFiles.values()].join()).not.toContain("TEAM_GRAB");
     const input = [path.join(root, "main.css")];
@@ -118,9 +119,25 @@ describe("the Vite plugin", () => {
     expect(consoleOutput[0]).toContain("Run npx team-grab init");
 
     vi.stubEnv("TEAM_GRAB_ANNOUNCED", undefined);
+    vi.stubEnv("TEAM_GRAB_KEY", undefined);
+    expect(await buildSite(root, [teamGrab({ server: PROJECT.server })])).toEqual(plainFiles);
+    expect(consoleOutput[1]).toContain("settings for previews as TEAM_GRAB_KEY");
+
+    vi.stubEnv("TEAM_GRAB_ANNOUNCED", undefined);
     fs.writeFileSync(path.join(root, "team-grab.json"), "{ nope");
     expect(await buildSite(root, [teamGrab()])).toEqual(plainFiles);
-    expect(consoleOutput[1]).toContain("isn’t valid JSON");
+    expect(consoleOutput[2]).toContain("isn’t valid JSON");
+  });
+
+  test("doesn't take a key from the repository, and doesn't print it either", async () => {
+    setEnvironment(PREVIEW);
+    const root = createSite();
+    const settings = { server: `${PROJECT.server}/${PROJECT.projectKey}` };
+    fs.writeFileSync(path.join(root, "team-grab.json"), JSON.stringify(settings));
+    expect(await buildSite(root, [teamGrab()])).toEqual(await buildSite(root, []));
+    expect(consoleOutput[0]).toContain(`is only ${PROJECT.server}. Remove what comes after it.`);
+    expect(consoleOutput[0]).toContain("deploy --new-key");
+    expect(consoleOutput[0]).not.toContain(PROJECT.projectKey);
   });
 });
 
@@ -128,7 +145,7 @@ describe("the Next.js wrapper", () => {
   const startInProject = (nextVersion: string): void => {
     const directory = createProject({
       "package.json": "{}",
-      "team-grab.json": JSON.stringify({ server: SERVER }),
+      "team-grab.json": JSON.stringify({ server: PROJECT.server }),
       "node_modules/next/package.json": JSON.stringify({ version: nextVersion }),
     });
     vi.spyOn(process, "cwd").mockReturnValue(directory);
@@ -149,8 +166,7 @@ describe("the Next.js wrapper", () => {
     });
     expect(env.MODE).toBe("x");
     expect(JSON.parse(Object(env).TEAM_GRAB_PREVIEW)).toEqual({
-      server: getPreviewLink(SERVER, "fix-nav"),
-      name: "fix-nav",
+      link: getPreviewLink(PROJECT, "fix-nav"),
       hosts: ["my-app-a1b2c3.vercel.app"],
     });
   });

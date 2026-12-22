@@ -7,7 +7,9 @@ import {
   type TeamGrabPreviewSummary,
 } from "../../../react-grab/src/team-grab/protocol.js";
 import { LOCAL_WAIT_INTERVAL_MS, PREVIEWS_PATH, REMOTE_WAIT_INTERVAL_MS } from "../constants.js";
-import { readProjectSettings, type ProjectSettings } from "../project/project-settings.js";
+import type { CommentProject } from "../project/get-preview-link.js";
+import { readProjectSettings } from "../project/project-settings.js";
+import { KEY_HINT, readProjectKey } from "../project/read-project-key.js";
 import { CliError } from "../utils/cli-error.js";
 import { getCliCommand } from "../utils/get-cli-command.js";
 import { getGitBranch } from "../utils/get-git-branch.js";
@@ -15,6 +17,7 @@ import { isRecord } from "../utils/is-record.js";
 import { parseTarget } from "../utils/parse-target.js";
 import { toShellArgument } from "../utils/to-shell-argument.js";
 import { createSnapshot } from "./create-snapshot.js";
+import { findPreviewEndpoint } from "./find-preview-endpoint.js";
 import { isPreviewName } from "./is-preview-name.js";
 import { openCommentFile } from "./open-comment-file.js";
 import { readPreviewRecord } from "./preview-record.js";
@@ -90,15 +93,15 @@ const openRemoteComments = ({ endpoint, ...source }: RemoteCommentsOptions): Com
   };
 };
 
-const listPreviews = async ({ server }: ProjectSettings): Promise<TeamGrabPreviewSummary[]> => {
-  const previews = await requestJson(`${server}/${PREVIEWS_PATH}`);
+const listPreviews = async (project: CommentProject): Promise<TeamGrabPreviewSummary[]> => {
+  const previews = await requestJson(`${project.server}/${project.projectKey}/${PREVIEWS_PATH}`);
   // Names end up in what agents read, so they get the same check here.
   return Array.isArray(previews) ? previews.filter((preview) => isPreviewName(preview?.name)) : [];
 };
 
-const openBranch = (project: ProjectSettings, branch: string): CommentSource =>
+const openBranch = (project: CommentProject, branch: string): CommentSource =>
   openRemoteComments({
-    endpoint: `${project.server}/${encodePreviewName(branch)}`,
+    endpoint: `${project.server}/${project.projectKey}/${encodePreviewName(branch)}`,
     branch,
     commandOptions:
       branch === getGitBranch(process.cwd()) ? "" : ` --branch ${toShellArgument(branch)}`,
@@ -108,25 +111,51 @@ const openBranch = (project: ProjectSettings, branch: string): CommentSource =>
       ),
   });
 
+// The page of a preview has the key to its own comments. The project's key is for
+// when that page is gone, or only lets people in who sign in.
+const openDeployedPreview = async (page: URL, server: string): Promise<CommentSource> => {
+  const endpoint = await findPreviewEndpoint(page.href, server);
+  if (endpoint) {
+    return openRemoteComments({
+      endpoint,
+      branch: decodeURIComponent(endpoint.slice(endpoint.lastIndexOf("/") + 1)),
+      commandOptions: ` --url ${toShellArgument(page.href)}`,
+      listOtherPreviews: async () => [],
+    });
+  }
+
+  const projectKey = readProjectKey(server);
+  if (!projectKey) {
+    throw new CliError(
+      `There is no Comment button on ${page.href}, or the page asks people to sign in. For a page like that this needs the key to your comments. ${KEY_HINT}`,
+    );
+  }
+  const project = { server, projectKey };
+  const previews = await listPreviews(project);
+  const preview = previews.find(
+    ({ name, origins }) => origins.includes(page.origin) || name === page.host,
+  );
+  if (preview) return openBranch(project, preview.name);
+  const otherBranches = previews.map(
+    ({ name }) => `\n  ${getCliCommand()} comments --branch ${toShellArgument(name)}`,
+  );
+  throw new CliError(
+    `Nobody has commented on ${page.origin} yet.${otherBranches.length > 0 ? ` There are comments here:${otherBranches.join("")}` : ""}`,
+  );
+};
+
 const openLink = async (link: string): Promise<CommentSource> => {
-  const { host, origin } = parseTarget(link);
+  const page = parseTarget(link);
+  const { origin } = page;
   const endpoint = `${origin}${TEAM_GRAB_PATH_PREFIX}`;
   try {
     await requestJson(`${endpoint}/comments`);
   } catch (error) {
-    // A deployed preview answers with a page of its own, or is already gone. Its
-    // comments are on the project's server, under the branch it was built from.
+    // Not an app someone is sharing. A deployed preview answers with a page of its
+    // own, and its comments are on the project's server.
     const project = readProjectSettings(process.cwd());
     if (!project) throw error;
-    const previews = await listPreviews(project);
-    const preview = previews.find(({ name, origins }) => origins.includes(origin) || name === host);
-    if (preview) return openBranch(project, preview.name);
-    const otherBranches = previews.map(
-      ({ name }) => `\n  ${getCliCommand()} comments --branch ${toShellArgument(name)}`,
-    );
-    throw new CliError(
-      `Nobody has commented on ${origin} yet.${otherBranches.length > 0 ? ` There are comments here:${otherBranches.join("")}` : ""}`,
-    );
+    return openDeployedPreview(page, project.server);
   }
   return openRemoteComments({
     endpoint,
@@ -150,5 +179,11 @@ export const openCommentSource = async (options: CommentSourceOptions): Promise<
   }
   const branch = options.branch ?? getGitBranch(process.cwd());
   if (!branch) throw new CliError("No branch is checked out here. Add one with --branch.");
-  return openBranch(project, branch);
+  const projectKey = readProjectKey(project.server);
+  if (!projectKey) {
+    throw new CliError(
+      `This computer doesn’t have the key to your comments. Add --url with the link of a preview to work on that one, or give it the key. ${KEY_HINT}`,
+    );
+  }
+  return openBranch({ server: project.server, projectKey }, branch);
 };

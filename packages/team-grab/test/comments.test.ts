@@ -8,7 +8,7 @@ import type {
 } from "../../react-grab/src/team-grab/protocol.js";
 import { openCommentFile } from "../src/comments/open-comment-file.js";
 import { MAX_WRITES_PER_WINDOW } from "../src/constants.js";
-import { getPreviewLink } from "../src/project/get-preview-link.js";
+import { getPreviewLink, type CommentProject } from "../src/project/get-preview-link.js";
 import { startCommentServer } from "./start-comment-server.js";
 import { OVERLAY_SOURCE, sendRequest, startApp, startPreview } from "./start-server.js";
 
@@ -52,20 +52,19 @@ const startSharedApp = async () => {
   return { ...preview, ...createClient(`${preview.previewUrl}/__team-grab`) };
 };
 
+let project: CommentProject = { server: "", projectKey: "" };
 let projectLink = "";
 let stopCommentServer = async (): Promise<void> => {};
 beforeAll(async () => {
   const server = await startCommentServer({ overlaySource: OVERLAY_SOURCE });
-  projectLink = server.projectLink;
+  project = server.project;
+  projectLink = `${project.server}/${project.projectKey}`;
   stopCommentServer = server.stop;
 });
 afterAll(() => stopCommentServer());
 
 // With the key a page gets, not the project's own.
-const startBranch = async () => {
-  const branch = randomUUID();
-  return createClient(`${getPreviewLink(projectLink, branch)}/${branch}`);
-};
+const startBranch = async () => createClient(getPreviewLink(project, randomUUID()));
 
 describe.each([
   ["a shared app", startSharedApp],
@@ -293,12 +292,12 @@ describe("the comment server", () => {
     expect(refused.headers["access-control-allow-origin"]).toBe("*");
   });
 
-  test("tells strangers without the key nothing", async () => {
-    const { origin } = new URL(projectLink);
+  test("tells strangers without the key nothing, and people with an old one what to do", async () => {
     for (const requestPath of ["/", "/wrong-key/previews", "/wrong-key/main/comments", "//"]) {
-      const result = await sendRequest(`${origin}${requestPath}`);
+      const result = await sendRequest(`${project.server}${requestPath}`);
       expect(result.status).toBe(404);
-      expect(result.body).not.toContain("test-project-key");
+      expect(result.body).not.toContain(project.projectKey);
+      expect(result.body).toContain("build that again with the project’s current TEAM_GRAB_KEY");
     }
   });
 
@@ -342,29 +341,30 @@ describe("the comment server", () => {
 
   test("the key in a preview's page opens that preview and nothing else", async () => {
     const [mine, other] = [`mine-${randomUUID()}`, `other-${randomUUID()}`];
-    const previewLink = getPreviewLink(projectLink, mine);
-    expect((await postFrom(`${previewLink}/${mine}`, "https://a.example", "Hi")).status).toBe(201);
-    expect((await sendRequest(`${previewLink}/${mine}/agent`)).status).toBe(200);
+    const previewLink = getPreviewLink(project, mine);
+    expect((await postFrom(previewLink, "https://a.example", "Hi")).status).toBe(201);
+    expect((await sendRequest(`${previewLink}/agent`)).status).toBe(200);
+    const keyLink = previewLink.replace(`/${mine}`, "");
     for (const requestPath of [`/${other}/comments`, `/${other}/agent`, "/previews", "/", ""]) {
-      expect((await sendRequest(`${previewLink}${requestPath}`)).status, requestPath).toBe(404);
+      expect((await sendRequest(`${keyLink}${requestPath}`)).status, requestPath).toBe(404);
     }
-    expect((await postFrom(`${previewLink}/${other}`, "https://a.example", "Hi")).status).toBe(404);
+    expect((await postFrom(`${keyLink}/${other}`, "https://a.example", "Hi")).status).toBe(404);
   });
 
   test("the key in a preview's page also loads the button, but only for that preview", async () => {
-    const previewLink = getPreviewLink(projectLink, "feature/nav");
-    const getScript = (branch: string) =>
-      sendRequest(`${previewLink}/${encodeURIComponent(branch)}/team-grab.js`);
-    const script = await getScript("feature/nav");
+    const previewLink = getPreviewLink(project, "feature/nav");
+    const script = await sendRequest(`${previewLink}/team-grab.js`);
     expect(script.status).toBe(200);
     expect(script.headers["content-type"]).toContain("text/javascript");
     expect(script.body).toBe(OVERLAY_SOURCE);
-    expect((await getScript("feature/other")).status).toBe(404);
-    expect((await sendRequest(`${previewLink}/team-grab.js`)).status).toBe(404);
+    for (const requestPath of ["/feature%2Fother/team-grab.js", "/team-grab.js"]) {
+      const otherScript = previewLink.replace("/feature%2Fnav", requestPath);
+      expect((await sendRequest(otherScript)).status, requestPath).toBe(404);
+    }
   });
 
   test("a site that adds the script tag can't list the previews either", async () => {
-    const siteLink = getPreviewLink(projectLink, "");
+    const siteLink = getPreviewLink(project, "");
     const overlay = await sendRequest(`${siteLink}/team-grab.js`);
     expect(overlay.headers["content-type"]).toContain("text/javascript");
     expect(overlay.body).toBe(OVERLAY_SOURCE);

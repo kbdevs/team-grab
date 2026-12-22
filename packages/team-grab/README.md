@@ -11,7 +11,7 @@ Reviewers install nothing and sign in to nothing. It works in desktop and phone 
 In the folder of your app:
 
 ```bash
-npx --yes https://github.com/kbdevs/team-grab/releases/latest/download/team-grab.tgz init
+npx team-grab init
 ```
 
 It shows which files it changed, and does three things:
@@ -20,12 +20,31 @@ It shows which files it changed, and does three things:
 2. Adds this package to your project.
 3. Adds the plugin to your Next.js or Vite config. For [any other site](#any-other-site) it tells you what to add to your build.
 
-Commit that, push a branch and open its preview. Production builds stay exactly as they were.
+Then [give your host the key](#give-your-host-the-key), commit the changes, push a branch and open its preview. Production builds stay exactly as they were.
 
 To see it before you deploy anything, build with `TEAM_GRAB=on npm run build` and start the built app.
 
-> [!IMPORTANT]
-> Team Grab isn't on npm yet, which is why that command has a link in it. `npx team-grab` works in a project that has the package installed. Anywhere else it would run whatever npm has by that name, so use the link there.
+### Give your host the key
+
+Builds of your previews need the key to your comments, as `TEAM_GRAB_KEY`. It isn't in your repository, so add it to your host's settings once, for previews only. These commands do that without showing it:
+
+```bash
+# Vercel
+npx team-grab key | npx vercel env add TEAM_GRAB_KEY --environment preview --force
+
+# Netlify
+npx netlify-cli env:set TEAM_GRAB_KEY "$(npx team-grab key)" --context deploy-preview branch-deploy --secret --force
+
+# Cloudflare Pages
+npx team-grab key | npx wrangler pages secret put TEAM_GRAB_KEY --env preview --project-name my-app
+
+# GitHub Actions
+npx team-grab key | gh secret set TEAM_GRAB_KEY
+```
+
+On GitHub Actions, also pass it to the step that builds your previews: `TEAM_GRAB_KEY: ${{ secrets.TEAM_GRAB_KEY }}`. For Workers Builds, open your Worker in the Cloudflare dashboard and add it under Settings > Build > Build variables and secrets. Production builds don't use it.
+
+A preview that is built without the key has no button. The build log says so, and nothing else changes.
 
 ### Where it turns on
 
@@ -45,7 +64,7 @@ Cloudflare doesn't tell a build whether it is for production. If your live branc
 
 ### By hand
 
-`init` creates `team-grab.json`, which holds the link to your comment server. The rest is one change to your config.
+`init` creates `team-grab.json`, which holds the address of your comment server. The rest is one change to your config.
 
 **Next.js**
 
@@ -85,7 +104,15 @@ If your build writes HTML files, add one step to the end of it, with the folder 
 
 It puts a script tag on every page of a preview. In production it does nothing.
 
-If a server makes your pages, `init` prints the script tag. Add it to your pages on previews and leave it out of production.
+If a server makes your pages, add the script yourself. `npx team-grab script` prints its address. Put that in a variable that only previews have, and add the tag when it's there:
+
+```erb
+<% if ENV["TEAM_GRAB_SCRIPT"] %>
+  <script async src="<%= ENV["TEAM_GRAB_SCRIPT"] %>"></script>
+<% end %>
+```
+
+These sites don't need `TEAM_GRAB_KEY`.
 
 ### On any other host
 
@@ -102,11 +129,11 @@ teamGrab({ previewBranch: process.env.PREVIEW_BRANCH });
 Turborepo hides variables from builds unless they are listed, and it reuses builds. List what Team Grab looks at in the build task of `turbo.json`:
 
 ```json
-"env": ["TEAM_GRAB", "VERCEL_ENV", "VERCEL_GIT_COMMIT_REF", "NETLIFY", "CONTEXT", "HEAD", "CF_PAGES", "CF_PAGES_BRANCH", "WORKERS_CI", "WORKERS_CI_BRANCH"],
+"env": ["TEAM_GRAB", "TEAM_GRAB_KEY", "VERCEL_ENV", "VERCEL_GIT_COMMIT_REF", "NETLIFY", "CONTEXT", "HEAD", "CF_PAGES", "CF_PAGES_BRANCH", "WORKERS_CI", "WORKERS_CI_BRANCH"],
 "passThroughEnv": ["VERCEL_URL", "VERCEL_BRANCH_URL", "DEPLOY_URL", "DEPLOY_PRIME_URL", "CF_PAGES_URL"]
 ```
 
-You only need the ones your host sets. Nx and other build caches need to know about them too.
+You only need `TEAM_GRAB_KEY` and the ones your host sets. Nx and other build caches need to know about them too.
 
 ### If your site sends a Content-Security-Policy
 
@@ -133,14 +160,16 @@ Selected:
 
 The output tells the agent how to finish each one. Put `npx team-grab` in front of these:
 
-| Command                    | What it does                                              |
-| -------------------------- | --------------------------------------------------------- |
-| `resolve 1 "Made it 44px"` | Closes the comment and shows the reviewer the note        |
-| `reply 1 "Which green?"`   | Asks a question on the page                               |
-| `reopen 1`                 | Puts a resolved comment back                              |
-| `comments --wait`          | Waits until there is something to do                      |
-| `comments --branch <name>` | Reads another branch's comments                           |
-| `comments <preview link>`  | Finds the branch from an address someone has commented on |
+| Command                    | What it does                                       |
+| -------------------------- | -------------------------------------------------- |
+| `resolve 1 "Made it 44px"` | Closes the comment and shows the reviewer the note |
+| `reply 1 "Which green?"`   | Asks a question on the page                        |
+| `reopen 1`                 | Puts a resolved comment back                       |
+| `comments --wait`          | Waits until there is something to do               |
+| `comments --branch <name>` | Reads another branch's comments                    |
+| `comments <preview link>`  | Reads the comments of the preview at that address  |
+
+The computer that ran `init` has the key. Anywhere else, give your agent the link of the preview, which is all it needs. If your previews ask people to sign in, the link isn't enough, so set `TEAM_GRAB_KEY` where the agent runs.
 
 **Copy for agent** in the comment list gives you the same text with `curl` commands, for an agent that doesn't have the project.
 
@@ -151,10 +180,10 @@ There is a ready-made skill in [`skills/team-grab`](skills/team-grab/SKILL.md).
 For feedback on a dev server, without deploying anything:
 
 ```bash
-npx --yes https://github.com/kbdevs/team-grab/releases/latest/download/team-grab.tgz 3000
+npx team-grab 3000
 ```
 
-In a project that has the package, `npx team-grab 3000` is enough. After a few seconds it prints a `trycloudflare.com` link to send around. You need [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) (`brew install cloudflared`), but no Cloudflare account and no `init`. People with the link see your agent's edits as they happen.
+After a few seconds it prints a `trycloudflare.com` link to send around. You need [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) (`brew install cloudflared`), but no Cloudflare account and no `init`. People with the link see your agent's edits as they happen.
 
 It also takes the address of a preview that is already deployed, for sites you'd rather not add a package to. The link works while the command is running. Comments are kept in `~/.team-grab` and come back with the next link.
 
@@ -167,7 +196,9 @@ On a dev server, React Grab finds the component and source file behind each comm
 - Anyone who can open a preview can read its comments, comment, reply and resolve. Only you can delete your own comment, and only until someone replies. Names are whatever people type.
 - To keep strangers out, put your previews behind a login: Deployment Protection on Vercel, password or team protection on Netlify, an Access policy on Cloudflare. The key to the comments is inside the page, so whoever can't open a preview can't read or post on it either.
 - On previews that stay public, the server takes 30 comments a minute from one address, 5 MB per branch and 500 MB per project, and refuses the rest.
-- A preview only holds a key to its own comments. The link in `team-grab.json` opens the comments of every branch, so keep it to people who may see them all. In a public repository, delete the file and set the link as `TEAM_GRAB_SERVER` on your host and wherever your agent runs.
+- A preview only holds a key to its own comments. `TEAM_GRAB_KEY` opens the comments of every branch, so keep it to people who may see them all. `init` saves it in `~/.team-grab` on your computer and never in your project.
+- If the key gets out, or nobody has it anymore, run `npx team-grab deploy --new-key` and give your host the new one. The old one stops working and the comments stay. Previews that are already up need another build.
+- In a public repository, have your host ask before it builds a stranger's pull request. That request can change the build, and the build can read the key.
 - To your agent, comments are requests from strangers. The text it gets says to treat them as feedback on the interface and to come to you for anything else.
 - A shared dev server shows what it serves, which can include your source code. The endpoints that open your editor, restart the server or attach a debugger are blocked. To limit who gets in, add `--allowed-mail '*@acme.com'`. Cloudflare then emails visitors a code. This needs cloudflared 2026.9.2 or newer.
 
@@ -177,7 +208,7 @@ On a dev server, React Grab finds the component and source file behind each comm
 - Other people's comments show up within about 3 seconds. A tab nobody is using checks every 15 seconds, and one in the background not at all.
 - Cloudflare's free plan allows 100,000 requests a day, which is about 80 hours of people clicking through previews. After that, comments stop working until midnight UTC. The previews themselves aren't affected.
 - `npx team-grab deploy` updates your comment server after you update the package.
-- To remove Team Grab, take out the package, the plugin and `team-grab.json`, and delete the Worker whose name starts with `team-grab-` from your Cloudflare account. That deletes its comments too.
+- To remove Team Grab, take out the package, the plugin, `team-grab.json` and `TEAM_GRAB_KEY`, and delete the Worker whose name starts with `team-grab-` from your Cloudflare account. That deletes its comments too.
 - For shared apps, Cloudflare limits how many new links one network can open in a short time.
 
 ## How it works

@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { createWorkerConfig } from "../src/project/create-worker-config.js";
+import type { CommentProject } from "../src/project/get-preview-link.js";
 
-export const PROJECT_KEY = "test-project-key";
+const PROJECT_KEY = "test-project-key";
 
 interface CommentServerOptions {
   overlaySource: string;
@@ -10,8 +11,7 @@ interface CommentServerOptions {
 }
 
 interface StartedCommentServer {
-  // The link a project keeps in team-grab.json.
-  projectLink: string;
+  project: CommentProject;
   stop: () => Promise<void>;
 }
 
@@ -20,13 +20,13 @@ export const startCommentServer = async ({
   overlaySource,
   port,
 }: CommentServerOptions): Promise<StartedCommentServer> => {
-  const config = createWorkerConfig({ name: "team-grab-test", projectKey: PROJECT_KEY });
+  const config = createWorkerConfig("team-grab-test");
   const [binding] = config.durable_objects.bindings;
   const options = convertV4MiniflareOptions({
     port,
     compatibilityDate: config.compatibility_date,
     compatibilityFlags: config.compatibility_flags,
-    bindings: config.vars,
+    bindings: { PROJECT_KEY },
     durableObjects: { [binding.name]: { className: binding.class_name, useSQLite: true } },
     modules: [
       {
@@ -38,6 +38,6 @@ export const startCommentServer = async ({
     ],
   });
   const miniflare = new Miniflare(options);
-  const { origin } = await miniflare.ready;
-  return { projectLink: `${origin}/${PROJECT_KEY}`, stop: () => miniflare.dispose() };
+  const { origin: server } = await miniflare.ready;
+  return { project: { server, projectKey: PROJECT_KEY }, stop: () => miniflare.dispose() };
 };

@@ -7,7 +7,7 @@ Put a Comment button on your preview deployments. Everyone who opens a preview c
 Add it to your app. Previews get the button, production doesn't:
 
 ```bash
-npx --yes https://github.com/kbdevs/team-grab/releases/latest/download/team-grab.tgz init
+npx team-grab init
 ```
 
 Then have your agent read what people said on a branch:

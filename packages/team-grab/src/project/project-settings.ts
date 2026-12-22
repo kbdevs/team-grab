@@ -4,10 +4,10 @@ import path from "node:path";
 import { PROJECT_FILE_NAME } from "../constants.js";
 import { CliError } from "../utils/cli-error.js";
 import { isRecord } from "../utils/is-record.js";
-import { parseServerLink } from "./parse-server-link.js";
+import { parseServerAddress } from "./parse-server-address.js";
 
 export interface ProjectSettings {
-  // The project's link on its comment server.
+  // The address of its comment server.
   server: string;
   // Never gets comments, like main and master. Only matters on Cloudflare, which
   // doesn't tell a build whether it's for production.
@@ -56,15 +56,12 @@ export const parseProjectSettings = (filePath: string): ProjectSettings => {
   }
   const { server, productionBranch } = isRecord(settings) ? settings : {};
   return {
-    server: parseServerLink(typeof server === "string" ? server : ""),
+    server: parseServerAddress(typeof server === "string" ? server : ""),
     productionBranch: typeof productionBranch === "string" ? productionBranch : undefined,
   };
 };
 
 export const readProjectSettings = (startDirectory: string): ProjectSettings | null => {
-  // Lets an open-source project keep the link out of its repository.
-  const server = process.env.TEAM_GRAB_SERVER;
-  if (server) return { server: parseServerLink(server) };
   const filePath = findAbove(startDirectory) ?? findBelow(startDirectory);
   return filePath ? parseProjectSettings(filePath) : null;
 };

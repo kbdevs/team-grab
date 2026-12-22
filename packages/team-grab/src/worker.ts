@@ -7,7 +7,7 @@ import { createWriteLimiter } from "./comments/create-write-limiter.js";
 import { createErrorResponse, handleCommentRequest } from "./comments/handle-comment-request.js";
 import { isPreviewName } from "./comments/is-preview-name.js";
 import { summarizePreview } from "./comments/summarize-preview.js";
-import { PREVIEWS_PATH } from "./constants.js";
+import { KEY_VARIABLE, PREVIEWS_PATH } from "./constants.js";
 import { ANY_PREVIEW, getPreviewKey } from "./project/get-preview-key.js";
 import { HttpError } from "./utils/http-error.js";
 import {
@@ -111,7 +111,10 @@ const isKeyAccepted = (path: ServerPath, projectKey: string): boolean => {
 const respond = async (request: Request, environment: Environment): Promise<Response> => {
   const path = parsePath(request);
   if (!isKeyAccepted(path, environment.PROJECT_KEY)) {
-    throw new HttpError(404, "There are no comments at this address.");
+    throw new HttpError(
+      404,
+      `This key doesn’t open any comments. If it’s a preview’s, build that again with the project’s current ${KEY_VARIABLE}.`,
+    );
   }
   if (isScriptPath(path)) {
     return new Response(overlaySource, {
