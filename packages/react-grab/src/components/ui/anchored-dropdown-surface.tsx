@@ -12,7 +12,7 @@ interface AnchoredDropdownSurfaceProps {
   dataAttribute:
     | "data-react-grab-toolbar-menu"
     | "data-react-grab-hierarchy-menu"
-    | "data-tag-team-list";
+    | "data-team-grab-list";
   // When provided, the surface dismisses on outside click / Escape.
   onDismiss?: () => void;
   // When false the surface is display-only (pointer-events: none): it never

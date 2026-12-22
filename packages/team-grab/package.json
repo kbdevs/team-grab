@@ -1,0 +1,83 @@
+{
+  "name": "team-grab",
+  "version": "0.3.0",
+  "description": "Put a Comment button on your preview deployments, so anyone can point at the page and your coding agent can make the change",
+  "keywords": [
+    "agent",
+    "cloudflare",
+    "comments",
+    "feedback",
+    "netlify",
+    "nextjs",
+    "preview",
+    "react-grab",
+    "vercel",
+    "vite"
+  ],
+  "homepage": "https://github.com/kbdevs/team-grab/tree/main/packages/team-grab#readme",
+  "bugs": "https://github.com/kbdevs/team-grab/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kbdevs/team-grab.git",
+    "directory": "packages/team-grab"
+  },
+  "bin": {
+    "team-grab": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "exports": {
+    "./package.json": "./package.json",
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "default": "./dist/vite.js"
+    },
+    "./next": {
+      "import": {
+        "types": "./dist/next.d.ts",
+        "default": "./dist/next.js"
+      },
+      "require": {
+        "types": "./dist/next.d.cts",
+        "default": "./dist/next.cjs"
+      }
+    },
+    "./next-client": "./dist/next-client.js"
+  },
+  "scripts": {
+    "build": "rm -rf dist && NODE_ENV=production vp pack && cp ../react-grab/dist/team-grab.global.js dist/overlay.js",
+    "test": "vp test run && playwright test",
+    "test:unit": "vp test run",
+    "test:e2e": "playwright test",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.browser.json"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.1",
+    "@types/node": "^25.6.2",
+    "miniflare": "^5.20261217.1",
+    "react-grab": "workspace:*",
+    "vite": "^8.0.0",
+    "vite-plus": "^0.1.20"
+  },
+  "peerDependencies": {
+    "next": ">=15.3",
+    "vite": ">=6"
+  },
+  "peerDependenciesMeta": {
+    "next": {
+      "optional": true
+    },
+    "vite": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

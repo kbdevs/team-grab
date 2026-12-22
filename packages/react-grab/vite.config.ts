@@ -112,7 +112,7 @@ export default defineConfig({
     makeIifePack("./src/index.ts", "globalThis.__REACT_GRAB_MODULE__", false),
     // No global: it exports nothing, and assigning one goes through `this`, which
     // is undefined when a bundler loads this file as a module.
-    makeIifePack("./src/tag-team.ts", undefined, false),
+    makeIifePack("./src/team-grab.ts", undefined, false),
     makeModulePack(["./src/index.ts", "./src/core/index.tsx", "./src/primitives.ts"], false),
     ...(includeDemoBuild
       ? [

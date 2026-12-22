@@ -250,9 +250,9 @@
   }
 }
 
-/* Tag Team controls are 24-28px tall; this makes them 40px to a mouse and at
+/* Team Grab controls are 24-28px tall; this makes them 40px to a mouse and at
    least 44px to a finger. */
-@utility tag-team-hit-area {
+@utility team-grab-hit-area {
   &::before {
     content: "";
     position: absolute;
@@ -268,7 +268,7 @@
 
 /* React Grab's selection color, darkened until white 12px text on it passes
    WCAG AA (5.4:1). */
-@utility tag-team-pin {
+@utility team-grab-pin {
   color: #ffffff;
   background-color: #b826a8;
   box-shadow:
@@ -280,7 +280,7 @@
  * @supports (-webkit-touch-callout) is iOS/iPadOS-only; other browsers ignore. */
 @supports (-webkit-touch-callout: none) {
   textarea[data-react-grab-input],
-  .tag-team-field {
+  .team-grab-field {
     font-size: 16px;
   }
 }
