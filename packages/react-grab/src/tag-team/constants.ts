@@ -1,6 +1,8 @@
 // Quick tunnels don't carry server-sent events and cap requests in flight, so
 // the overlay polls. An unchanged poll is an empty 204.
 export const POLL_INTERVAL_MS = 3_000;
+export const IDLE_POLL_INTERVAL_MS = 15_000;
+export const IDLE_AFTER_MS = 60_000;
 export const PAGE_CHECK_INTERVAL_MS = 500;
 export const HOST_CHECK_INTERVAL_MS = 500;
 export const RELATIVE_TIME_REFRESH_MS = 30_000;

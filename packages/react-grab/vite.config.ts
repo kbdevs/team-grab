@@ -66,7 +66,11 @@ const reactStubPlugin = () => ({
 // Fresh plugin instances per pack; the two shapes (browser IIFE global, neutral
 // cjs/esm module) share everything except entry/format/output, so they're built
 // from these factories to avoid lockstep edits across the four packs.
-const makeIifePack = (entry: string, globalName: string, isDemo: boolean): PackUserConfig => ({
+const makeIifePack = (
+  entry: string,
+  globalName: string | undefined,
+  isDemo: boolean,
+): PackUserConfig => ({
   entry: [entry],
   format: ["iife"],
   globalName,
@@ -106,7 +110,9 @@ const includeDemoBuild = process.env.IS_DEMO === "true";
 export default defineConfig({
   pack: [
     makeIifePack("./src/index.ts", "globalThis.__REACT_GRAB_MODULE__", false),
-    makeIifePack("./src/tag-team.ts", "globalThis.__TAG_TEAM_MODULE__", false),
+    // No global: it exports nothing, and assigning one goes through `this`, which
+    // is undefined when a bundler loads this file as a module.
+    makeIifePack("./src/tag-team.ts", undefined, false),
     makeModulePack(["./src/index.ts", "./src/core/index.tsx", "./src/primitives.ts"], false),
     ...(includeDemoBuild
       ? [

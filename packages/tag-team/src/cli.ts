@@ -1,5 +1,7 @@
 import { parseArgs } from "node:util";
 import { TAG_TEAM_AGENT_NAME } from "../../react-grab/src/tag-team/protocol.js";
+import { deploy } from "./commands/deploy.js";
+import { init } from "./commands/init.js";
 import { listComments } from "./commands/list-comments.js";
 import { share } from "./commands/share.js";
 import { updateComment } from "./commands/update-comment.js";
@@ -7,9 +9,16 @@ import { CliError } from "./utils/cli-error.js";
 import { HttpError } from "./utils/http-error.js";
 import { parsePort } from "./utils/parse-port.js";
 
-const HELP = `Share a preview anyone can comment on, then hand the comments to your agent.
+const HELP = `Let anyone with a preview link comment on the page, then hand the comments to your agent.
 
-Share
+Add it to a project
+  tag-team init                    Put a Comment button on every preview deployment
+    --deploy                       Create the comment server without asking
+    --server <link>                Use a comment server that is already there
+  tag-team deploy                  Update the project's comment server
+    --name <name>                  Its name on Cloudflare, if it has its own domain
+
+Share an app you're running
   tag-team <port or link>          Open a Cloudflare link with commenting on
     --allowed-mail <address>       Only let these people in, like *@acme.com
                                    (needs cloudflared 2026.9.2 or newer)
@@ -17,14 +26,16 @@ Share
     --port <number>                Local port for the shared copy
 
 For your agent
-  tag-team comments                List open comments with the code they point to
+  tag-team comments                List this branch's comments and the code they point to
     --wait                         Wait until there is something to do
     --all                          Include resolved comments
     --json                         Print the raw data
   tag-team resolve <number> [note] Close a comment and tell the reviewer what changed
   tag-team reply <number> <text>   Ask the reviewer something
   tag-team reopen <number>         Put a resolved comment back
-    --url <preview link>           Work on a preview from another folder or machine
+    --branch <name>                Work on another branch
+    --url <preview link>           Work on the preview at this address
+    --local                        Work on the app shared from this machine
     --as <name>                    Name shown to reviewers (default: ${TAG_TEAM_AGENT_NAME})
 `;
 
@@ -35,10 +46,15 @@ const run = async (): Promise<void> => {
       all: { type: "boolean", default: false },
       "allowed-mail": { type: "string", multiple: true, default: [] },
       as: { type: "string", default: TAG_TEAM_AGENT_NAME },
+      branch: { type: "string" },
+      deploy: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
       json: { type: "boolean", default: false },
+      local: { type: "boolean", default: false },
+      name: { type: "string" },
       "no-tunnel": { type: "boolean", default: false },
       port: { type: "string", default: "0" },
+      server: { type: "string" },
       url: { type: "string" },
       version: { type: "boolean", short: "v", default: false },
       wait: { type: "boolean", default: false },
@@ -56,9 +72,17 @@ const run = async (): Promise<void> => {
   }
 
   switch (command) {
+    case "init":
+      await init({ server: values.server, isDeployAllowed: values.deploy });
+      return;
+    case "deploy":
+      await deploy(values.name);
+      return;
     case "comments":
       await listComments({
-        previewLink: values.url ?? commandArguments[0],
+        link: values.url ?? commandArguments[0],
+        branch: values.branch,
+        isLocal: values.local,
         isJson: values.json,
         isResolvedIncluded: values.all,
         isWaiting: values.wait,
@@ -68,7 +92,9 @@ const run = async (): Promise<void> => {
     case "resolve":
     case "reopen":
       await updateComment({
-        previewLink: values.url,
+        link: values.url,
+        branch: values.branch,
+        isLocal: values.local,
         action: command,
         number: commandArguments[0],
         text: commandArguments.slice(1).join(" ").trim(),

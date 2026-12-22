@@ -89,7 +89,8 @@ test("comments on the same spot don't hide each other", async ({ page, site }) =
   expect(Math.abs((secondBounds?.y ?? 0) - (firstBounds?.y ?? 0))).toBeGreaterThanOrEqual(23);
 });
 
-test("works on a page with a strict content security policy", async ({ page, site }) => {
+test("works on a page with a strict content security policy", async ({ mode, page, site }) => {
+  test.skip(mode === "installed", "The site sets its own policy; see installed.spec.ts");
   const violations: string[] = [];
   page.on("console", (message) => {
     if (message.text().includes("Content Security Policy")) violations.push(message.text());
@@ -111,7 +112,8 @@ test("works on a page with a strict content security policy", async ({ page, sit
 test("never tells react-grab.com about the preview", async ({ page, site }) => {
   const outsideRequests: string[] = [];
   page.on("request", (request) => {
-    if (!request.url().startsWith(site.url)) outsideRequests.push(request.url());
+    const isExpected = [site.url, site.endpoint].some((url) => request.url().startsWith(url));
+    if (!isExpected) outsideRequests.push(request.url());
   });
   await openPreview(page, site.url);
   await postComment(page, "#title", "Private");

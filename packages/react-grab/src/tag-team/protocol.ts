@@ -1,7 +1,9 @@
-// Shared by the browser overlay (this package) and the preview server
-// (packages/tag-team), so keep it free of DOM and Node imports.
+// Shared by the browser overlay (this package), the preview server and the
+// comment server (packages/tag-team), so keep it free of DOM, Node and Workers
+// imports.
 
 export const TAG_TEAM_PATH_PREFIX = "/__tag-team";
+export const TAG_TEAM_SCRIPT_NAME = "tag-team.js";
 export const TAG_TEAM_VISITOR_HEADER = "x-tag-team-visitor";
 export const TAG_TEAM_AGENT_NAME = "Agent";
 export const TAG_TEAM_GUEST_NAME = "Guest";
@@ -55,6 +57,9 @@ export type TagTeamCommentAction = "reply" | "resolve" | "reopen" | "delete";
 export interface TagTeamComment {
   number: number;
   page: string;
+  // The address it was left on, because a branch can have several deployments.
+  // Empty when it wasn't sent by a browser.
+  origin: string;
   elements: TagTeamElement[];
   anchor: TagTeamAnchor;
   viewport: TagTeamViewport;
@@ -68,4 +73,25 @@ export interface TagTeamSnapshot {
   // Only ever grows, so the higher of two snapshots is the newer one.
   revision: number;
   comments: TagTeamComment[];
+}
+
+// What an installed app knows about the preview it was built for.
+export interface TagTeamPreview {
+  // The comment server, with a key that only opens this preview.
+  server: string;
+  // The branch, so comments stay when it is deployed again. Empty when the
+  // build can't tell; the page's address stands in for it.
+  name: string;
+  // The only hostnames where the button may appear. One that starts with a dot
+  // stands for everything below it. Left out, any address will do.
+  hosts?: string[];
+}
+
+// One line in the comment server's list of previews.
+export interface TagTeamPreviewSummary {
+  name: string;
+  // Comments an agent still has to act on.
+  openCount: number;
+  // Where the comments were left, newest first.
+  origins: string[];
 }

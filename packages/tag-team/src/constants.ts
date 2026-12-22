@@ -6,12 +6,19 @@ export const STATE_DIRECTORY_NAME = ".tag-team";
 export const PROJECT_HASH_LENGTH_CHARS = 12;
 export const COMMENT_LOG_FILE_NAME = "comments.jsonl";
 export const PREVIEW_RECORD_FILE_NAME = "preview.json";
+export const PROJECT_FILE_NAME = "tag-team.json";
+export const PACKAGE_NAME = "tag-team-react-grab";
+export const COMMON_PRODUCTION_BRANCHES: readonly string[] = ["main", "master"];
+export const PREVIEWS_PATH = "previews";
 export const PRIVATE_DIRECTORY_MODE = 0o700;
 export const PRIVATE_FILE_MODE = 0o600;
 
 // Anyone with the link can write, so every size below is a hard cap.
 export const MAX_REQUEST_BODY_BYTES = 32 * 1024;
 export const MAX_COMMENT_LOG_BYTES = 5 * 1024 * 1024;
+export const MAX_PROJECT_BYTES = 500 * 1024 * 1024;
+export const MAX_PREVIEW_NAME_LENGTH_CHARS = 255;
+export const MAX_LISTED_PREVIEWS = 50;
 export const MAX_PAGE_LENGTH_CHARS = 500;
 export const MAX_ELEMENTS_PER_COMMENT = 10;
 export const MAX_ELEMENT_CONTEXT_LENGTH_CHARS = 2_000;
@@ -27,10 +34,17 @@ export const HEAD_SEARCH_LIMIT_BYTES = 64 * 1024;
 
 export const TUNNEL_START_TIMEOUT_MS = 45_000;
 export const TUNNEL_LOG_TAIL_LINES = 6;
-export const DNS_HEAD_START_MS = 2_000;
-export const DNS_CHECK_INTERVAL_MS = 500;
-export const DNS_CHECK_TIMEOUT_MS = 5_000;
+export const DNS_QUERY_TIMEOUT_MS = 1_000;
+export const DNS_CHECK_INTERVAL_MS = 300;
+export const DNS_CHECK_TIMEOUT_MS = 15_000;
 export const TARGET_PROBE_TIMEOUT_MS = 3_000;
+export const WRANGLER_PACKAGE = "wrangler@4";
+export const SERVER_START_CHECK_INTERVAL_MS = 2_000;
+export const SERVER_START_TIMEOUT_MS = 60_000;
+export const PROJECT_KEY_LENGTH_BYTES = 16;
+export const PREVIEW_KEY_LENGTH_CHARS = 22;
+export const SERVER_SUFFIX_LENGTH_BYTES = 2;
+export const MAX_SERVER_APP_NAME_LENGTH_CHARS = 40;
 export const LOCAL_WAIT_INTERVAL_MS = 1_000;
 export const REMOTE_WAIT_INTERVAL_MS = 5_000;
 

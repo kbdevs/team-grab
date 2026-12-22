@@ -1,13 +1,16 @@
 # Tag Team React Grab
 
-Share a preview link. Everyone who opens it can point at any part of the page and leave a comment. Your coding agent reads the comments with the code they point to, makes the changes and resolves them.
+Put a Comment button on your preview deployments. Everyone who opens a preview can point at any part of the page and leave a comment. Your coding agent reads the comments, makes the changes and resolves them.
 
-![A shared preview with three numbered comments, one of them open](.github/public/tag-team.png)
+![A preview with three numbered comments, one of them open](.github/public/tag-team.png)
 
 ```bash
-tag-team 3000        # share the app on port 3000 as a trycloudflare.com link
-tag-team comments    # what your agent runs to see what people said
+npx tag-team-react-grab init        # add it to a Next.js or Vite app; previews get the button, production doesn't
+npx tag-team-react-grab comments    # what your agent runs to see what people said
+npx tag-team-react-grab 3000        # or share the app on port 3000 right now, without deploying
 ```
+
+It works with previews on Vercel, Netlify and Cloudflare. Comments are kept on your own Cloudflare account.
 
 **[Set it up →](packages/tag-team/README.md)**
 

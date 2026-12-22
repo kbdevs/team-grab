@@ -1,9 +1,9 @@
 import type { TagTeamCommentAction } from "../../../react-grab/src/tag-team/protocol.js";
-import { openCommentSource } from "../comments/open-comment-source.js";
+import { openCommentSource, type CommentSourceOptions } from "../comments/open-comment-source.js";
 import { CliError } from "../utils/cli-error.js";
+import { getCliCommand } from "../utils/get-cli-command.js";
 
-interface UpdateCommentOptions {
-  previewLink: string | undefined;
+interface UpdateCommentOptions extends CommentSourceOptions {
   action: TagTeamCommentAction;
   number: string | undefined;
   text: string;
@@ -21,12 +21,15 @@ export const updateComment = async (options: UpdateCommentOptions): Promise<void
   const { action, author, text } = options;
   const number = Number(options.number);
   if (!Number.isInteger(number) || number < 1) {
-    throw new CliError(`Add the comment’s number, like tag-team ${action} 3.`);
+    throw new CliError(`Add the comment’s number, like ${getCliCommand()} ${action} 3.`);
   }
   if (action === "reply" && !text) {
-    throw new CliError(`Add your reply, like tag-team reply ${number} "Which green should I use?"`);
+    throw new CliError(
+      `Add your reply, like ${getCliCommand()} reply ${number} "Which green should I use?"`,
+    );
   }
-  await openCommentSource(options.previewLink).applyAction(number, action, {
+  const source = await openCommentSource(options);
+  await source.applyAction(number, action, {
     author,
     text,
     createdAt: Date.now(),

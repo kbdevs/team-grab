@@ -8,9 +8,10 @@ import {
   PAGE_CHECK_INTERVAL_MS,
   PENDING_THREAD_STORAGE_KEY,
   PENDING_THREAD_TIMEOUT_MS,
-  POLL_INTERVAL_MS,
   RELATIVE_TIME_REFRESH_MS,
 } from "./constants.js";
+import { createCommentClient } from "./create-comment-client.js";
+import { createPollLoop } from "./create-poll-loop.js";
 import {
   TAG_TEAM_GUEST_NAME,
   type TagTeamAnchor,
@@ -19,7 +20,6 @@ import {
   type TagTeamElement,
   type TagTeamSnapshot,
 } from "./protocol.js";
-import { fetchComments, postAction, postComment } from "./request-comments.js";
 import { readStoredText, writeStoredText } from "./utils/browser-storage.js";
 import { describeElement } from "./utils/describe-element.js";
 import { findElementBySelector } from "./utils/find-element-by-selector.js";
@@ -41,7 +41,8 @@ export interface LocatedComment {
 const getCurrentPage = (): string =>
   `${window.location.pathname}${window.location.search}${window.location.hash}`;
 
-export const createTagTeamState = () => {
+export const createTagTeamState = (endpoint: string) => {
+  const client = createCommentClient(endpoint);
   const [snapshot, setSnapshot] = createStore<TagTeamSnapshot>({ revision: 0, comments: [] });
   const [pageKey, setPageKey] = createSignal(getPageKey(getCurrentPage()));
   const [composerTarget, setComposerTarget] = createSignal<ComposerTarget | null>(null);
@@ -135,48 +136,40 @@ export const createTagTeamState = () => {
     openPendingThread();
   };
 
-  const applyResponse = async (response: Promise<TagTeamSnapshot | null>): Promise<void> => {
+  const applyResponse = async (response: Promise<TagTeamSnapshot | null>): Promise<boolean> => {
     const nextSnapshot = await response;
     // A slow poll can land after a comment was posted. Applying it would make
     // the new comment vanish until the next one.
-    if (!nextSnapshot || nextSnapshot.revision < snapshot.revision) return;
+    if (!nextSnapshot || nextSnapshot.revision < snapshot.revision) return false;
     batch(() => {
       setSnapshot("revision", nextSnapshot.revision);
       setSnapshot("comments", reconcile(nextSnapshot.comments, { key: "number" }));
     });
     checkPage();
+    return true;
   };
 
-  const refresh = async (): Promise<void> => {
+  createPollLoop(async () => {
     try {
-      await applyResponse(fetchComments(snapshot.revision));
+      return await applyResponse(client.fetchComments(snapshot.revision));
     } catch {
       // Offline or the preview stopped; the next poll tries again.
+      return false;
     }
-  };
+  });
 
   onMount(() => {
-    let pollTimeoutId = 0;
-    const poll = async (): Promise<void> => {
-      if (!document.hidden) await refresh();
-      pollTimeoutId = window.setTimeout(poll, POLL_INTERVAL_MS);
-    };
-    void poll();
-    const handleVisibilityChange = (): void => {
-      if (!document.hidden) void refresh();
-    };
-    document.addEventListener("visibilitychange", handleVisibilityChange);
     const pageIntervalId = window.setInterval(checkPage, PAGE_CHECK_INTERVAL_MS);
     const clockIntervalId = window.setInterval(() => setNow(Date.now()), RELATIVE_TIME_REFRESH_MS);
     onCleanup(() => {
-      window.clearTimeout(pollTimeoutId);
       window.clearInterval(pageIntervalId);
       window.clearInterval(clockIntervalId);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
     });
   });
 
   return {
+    // Written out in full, because agents elsewhere are sent to it.
+    endpoint: new URL(endpoint, window.location.href).href,
     comments: () => snapshot.comments,
     openComments,
     locatedComments,
@@ -228,7 +221,7 @@ export const createTagTeamState = () => {
     submitComment: async (target: ComposerTarget, text: string): Promise<void> => {
       const elements = await target.descriptions;
       await applyResponse(
-        postComment({
+        client.postComment({
           author: author() || TAG_TEAM_GUEST_NAME,
           text,
           page: getCurrentPage(),
@@ -250,7 +243,7 @@ export const createTagTeamState = () => {
       text = "",
     ): Promise<void> => {
       await applyResponse(
-        postAction(number, action, { author: author() || TAG_TEAM_GUEST_NAME, text }),
+        client.postAction(number, action, { author: author() || TAG_TEAM_GUEST_NAME, text }),
       );
     },
     openOnNextPage: (number: number): void => {

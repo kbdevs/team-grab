@@ -1,6 +1,7 @@
 import { init } from "./core/index.js";
 import { getGlobalApi, setGlobalApi } from "./global-api.js";
 import { startTagTeam } from "./tag-team/start-tag-team.js";
+import { findEndpoint } from "./tag-team/utils/find-endpoint.js";
 
 declare global {
   interface Window {
@@ -8,14 +9,16 @@ declare global {
   }
 }
 
-if (typeof window !== "undefined" && !window.__TAG_TEAM__) {
+const endpoint = typeof window === "undefined" ? null : findEndpoint();
+
+if (endpoint && !window.__TAG_TEAM__) {
   window.__TAG_TEAM__ = true;
   // React Grab's version check would send the address of a private preview to
   // react-grab.com.
   const api = init({ telemetry: false });
   setGlobalApi(api);
   window.dispatchEvent(new CustomEvent("react-grab:init", { detail: getGlobalApi() }));
-  startTagTeam(api);
+  startTagTeam(api, endpoint);
 }
 
 // Frameworks that render the whole document compare it with the server's HTML,

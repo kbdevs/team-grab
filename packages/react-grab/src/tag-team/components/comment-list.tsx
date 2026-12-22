@@ -105,6 +105,7 @@ export const CommentList: Component<CommentListProps> = (props) => {
       formatComments({
         comments: props.tagTeam.openComments(),
         previewUrl: window.location.origin,
+        endpoint: props.tagTeam.endpoint,
       }),
     );
     if (!didSucceed) return;

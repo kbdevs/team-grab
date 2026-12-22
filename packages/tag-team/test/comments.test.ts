@@ -1,9 +1,15 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, test } from "vite-plus/test";
-import type { TagTeamSnapshot } from "../../react-grab/src/tag-team/protocol.js";
-import { createCommentLog } from "../src/comments/comment-log.js";
+import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
+import type {
+  TagTeamPreviewSummary,
+  TagTeamSnapshot,
+} from "../../react-grab/src/tag-team/protocol.js";
+import { openCommentFile } from "../src/comments/open-comment-file.js";
 import { MAX_WRITES_PER_WINDOW } from "../src/constants.js";
+import { getPreviewLink } from "../src/project/get-preview-link.js";
+import { startCommentServer } from "./start-comment-server.js";
 import { OVERLAY_SOURCE, sendRequest, startApp, startPreview } from "./start-server.js";
 
 const DRAFT = {
@@ -15,29 +21,58 @@ const DRAFT = {
   viewport: { width: 390, height: 844, isTouch: true },
 };
 
-const startCommentPreview = async () => {
-  const appUrl = await startApp((_request, response) => response.end("app"));
-  const preview = await startPreview(appUrl);
-  const send = async (requestPath: string, body: unknown, visitorKey = "maya-key") => {
-    const result = await sendRequest(
-      `${preview.previewUrl}/__tag-team/comments${requestPath}`,
-      { method: "POST", headers: { "x-tag-team-visitor": visitorKey } },
-      JSON.stringify(body),
-    );
-    return { status: result.status, body: JSON.parse(result.body) };
+const createClient = (endpoint: string) => {
+  // The comment server outlives each test, and it counts writes per address.
+  const address = randomUUID();
+  return {
+    endpoint,
+    send: async (requestPath: string, body: unknown, visitorKey = "maya-key") => {
+      const result = await sendRequest(
+        `${endpoint}/comments${requestPath}`,
+        {
+          method: "POST",
+          headers: { "x-tag-team-visitor": visitorKey, "cf-connecting-ip": address },
+        },
+        JSON.stringify(body),
+      );
+      return { status: result.status, body: JSON.parse(result.body) };
+    },
+    read: async (visitorKey = "maya-key"): Promise<TagTeamSnapshot> => {
+      const result = await sendRequest(`${endpoint}/comments`, {
+        headers: { "x-tag-team-visitor": visitorKey },
+      });
+      return JSON.parse(result.body);
+    },
   };
-  const read = async (visitorKey = "maya-key"): Promise<TagTeamSnapshot> => {
-    const result = await sendRequest(`${preview.previewUrl}/__tag-team/comments`, {
-      headers: { "x-tag-team-visitor": visitorKey },
-    });
-    return JSON.parse(result.body);
-  };
-  return { ...preview, send, read };
 };
 
-describe("commenting", () => {
+const startSharedApp = async () => {
+  const appUrl = await startApp((_request, response) => response.end("app"));
+  const preview = await startPreview(appUrl);
+  return { ...preview, ...createClient(`${preview.previewUrl}/__tag-team`) };
+};
+
+let projectLink = "";
+let stopCommentServer = async (): Promise<void> => {};
+beforeAll(async () => {
+  const server = await startCommentServer({ overlaySource: OVERLAY_SOURCE });
+  projectLink = server.projectLink;
+  stopCommentServer = server.stop;
+});
+afterAll(() => stopCommentServer());
+
+// With the key a page gets, not the project's own.
+const startBranch = async () => {
+  const branch = randomUUID();
+  return createClient(`${getPreviewLink(projectLink, branch)}/${branch}`);
+};
+
+describe.each([
+  ["a shared app", startSharedApp],
+  ["a deployed preview", startBranch],
+])("commenting on %s", (_name, start) => {
   test("everyone sees a posted comment, and nobody sees who owns it", async () => {
-    const { send, read } = await startCommentPreview();
+    const { send, read } = await start();
     const posted = await send("", DRAFT);
     expect(posted.status).toBe(201);
 
@@ -54,17 +89,19 @@ describe("commenting", () => {
   });
 
   test("answers 204 while nothing has changed", async () => {
-    const { previewUrl, send, read } = await startCommentPreview();
+    const { endpoint, send, read } = await start();
+    expect((await sendRequest(`${endpoint}/comments?revision=0`)).status).toBe(204);
     await send("", DRAFT);
     const { revision } = await read();
-    const url = `${previewUrl}/__tag-team/comments?revision=${revision}`;
+    const url = `${endpoint}/comments?revision=${revision}`;
     expect((await sendRequest(url)).status).toBe(204);
     await send("/1/reply", { author: "Jonas", text: "Agree" });
     expect((await sendRequest(url)).status).toBe(200);
+    expect((await read()).revision).toBeGreaterThan(revision);
   });
 
   test("a thread goes from open to waiting, resolved, and back when a reviewer replies", async () => {
-    const { send, read } = await startCommentPreview();
+    const { send, read } = await start();
     await send("", DRAFT);
     await send("/1/reply", { author: "Agent", text: "Which size?", isAgent: true });
     await send("/1/resolve", { author: "Agent", text: "Made it 44px", isAgent: true });
@@ -82,7 +119,7 @@ describe("commenting", () => {
   });
 
   test("people can delete only their own comment, and only before a reply", async () => {
-    const { send, read, stateDirectory } = await startCommentPreview();
+    const { send, read } = await start();
     await send("", DRAFT);
     await send("", { ...DRAFT, text: "Second" });
     expect((await send("/1/delete", {}, "someone-else")).status).toBe(403);
@@ -92,31 +129,28 @@ describe("commenting", () => {
 
     await send("/2/reply", { author: "Jonas", text: "Agree" }, "jonas-key");
     expect((await send("/2/delete", {})).status).toBe(403);
-    const log = fs.readFileSync(path.join(stateDirectory, "comments.jsonl"), "utf8");
-    expect(log).toContain("Make this button bigger");
   });
 
   test("a comment without an owner key can't be deleted by other keyless visitors", async () => {
-    const { send } = await startCommentPreview();
+    const { send } = await start();
     await send("", DRAFT, "");
     expect((await send("/1/delete", {}, "")).status).toBe(403);
   });
-});
 
-describe("what a public link has to withstand", () => {
   test("rejects empty, oversized, malformed and unknown requests", async () => {
-    const { previewUrl, send } = await startCommentPreview();
+    const { endpoint, send } = await start();
     expect((await send("", { ...DRAFT, text: "   " })).status).toBe(400);
     expect((await send("", { ...DRAFT, text: "x".repeat(40_000) })).status).toBe(413);
     expect((await send("/9/resolve", {})).status).toBe(404);
     expect((await send("/1/explode", {})).status).toBe(404);
-    const url = `${previewUrl}/__tag-team/comments`;
+    const url = `${endpoint}/comments`;
     expect((await sendRequest(url, { method: "POST" }, "{nope")).status).toBe(400);
     expect((await sendRequest(url, { method: "PUT" }, "{}")).status).toBe(405);
+    expect((await sendRequest(`${endpoint}/nothing-here`)).status).toBe(404);
   });
 
   test("trims fields to size and keeps the page on this preview", async () => {
-    const { send, read } = await startCommentPreview();
+    const { send, read } = await start();
     const outsidePages = [
       "https://evil.example",
       "//evil.example",
@@ -137,12 +171,46 @@ describe("what a public link has to withstand", () => {
     expect(comments[0].anchor).toEqual({ x: 1, y: 0 });
   });
 
+  test("slows down one address without blocking the others", async () => {
+    const { endpoint } = await start();
+    const [firstAddress, secondAddress] = [randomUUID(), randomUUID()];
+    const postAs = (address: string) =>
+      sendRequest(
+        `${endpoint}/comments`,
+        { method: "POST", headers: { "cf-connecting-ip": address } },
+        JSON.stringify(DRAFT),
+      );
+    for (let count = 0; count < MAX_WRITES_PER_WINDOW; count += 1) {
+      expect((await postAs(firstAddress)).status).toBe(201);
+    }
+    expect((await postAs(firstAddress)).status).toBe(429);
+    expect((await postAs(secondAddress)).status).toBe(201);
+  });
+
+  test("agents without the command line can read and resolve over plain HTTP", async () => {
+    const { endpoint, send, read } = await start();
+    await send("", DRAFT);
+    const guide = await sendRequest(`${endpoint}/agent`);
+    expect(guide.headers["content-type"]).toContain("text/plain");
+    expect(guide.body).toContain("> Make this button bigger");
+    expect(guide.body).toContain(`curl -sS ${endpoint}/comments/1/resolve`);
+    await sendRequest(
+      `${endpoint}/comments/1/resolve`,
+      { method: "POST" },
+      '{"isAgent":true,"author":"Agent","text":"Made it 44px tall"}',
+    );
+    expect((await read()).comments[0].isResolved).toBe(true);
+    expect((await sendRequest(`${endpoint}/agent`)).body).toContain("# 0 comments");
+  });
+});
+
+describe("a shared app", () => {
   test("other websites can't post through a visitor's browser", async () => {
-    const { previewUrl, read } = await startCommentPreview();
+    const { endpoint, previewUrl, read } = await startSharedApp();
     const { host } = new URL(previewUrl);
     const postFrom = (origin: string) =>
       sendRequest(
-        `${previewUrl}/__tag-team/comments`,
+        `${endpoint}/comments`,
         { method: "POST", headers: { origin } },
         JSON.stringify(DRAFT),
       );
@@ -152,28 +220,19 @@ describe("what a public link has to withstand", () => {
     expect((await read()).comments).toHaveLength(1);
   });
 
-  test("slows down one address without blocking the others", async () => {
-    const { previewUrl } = await startCommentPreview();
-    const postAs = (address: string) =>
-      sendRequest(
-        `${previewUrl}/__tag-team/comments`,
-        { method: "POST", headers: { "cf-connecting-ip": address } },
-        JSON.stringify(DRAFT),
-      );
-    for (let count = 0; count < MAX_WRITES_PER_WINDOW; count += 1) {
-      expect((await postAs("203.0.113.1")).status).toBe(201);
-    }
-    expect((await postAs("203.0.113.1")).status).toBe(429);
-    expect((await postAs("203.0.113.2")).status).toBe(201);
-  });
-});
-
-describe("sharing the log with the command line", () => {
-  test("the server picks up what an agent writes to the file, and the other way round", async () => {
-    const { send, read, stateDirectory } = await startCommentPreview();
+  test("keeps deleted comments on disk", async () => {
+    const { send, stateDirectory } = await startSharedApp();
     await send("", DRAFT);
-    const agentLog = createCommentLog(stateDirectory);
-    expect(agentLog.read().comments[0].messages[0].text).toBe("Make this button bigger");
+    expect((await send("/1/delete", {})).status).toBe(200);
+    const log = fs.readFileSync(path.join(stateDirectory, "comments.jsonl"), "utf8");
+    expect(log).toContain("Make this button bigger");
+  });
+
+  test("the server picks up what an agent writes to the file, and the other way round", async () => {
+    const { send, read, stateDirectory } = await startSharedApp();
+    await send("", DRAFT);
+    const agentLog = openCommentFile(stateDirectory);
+    expect(agentLog.read()[0].messages[0].text).toBe("Make this button bigger");
     agentLog.applyAction(1, "resolve", {
       author: "Agent",
       text: "Done",
@@ -184,7 +243,7 @@ describe("sharing the log with the command line", () => {
   });
 
   test("a line cut short by a crash doesn't take the next comment with it", async () => {
-    const { send, read, stateDirectory } = await startCommentPreview();
+    const { send, read, stateDirectory } = await startSharedApp();
     await send("", DRAFT);
     fs.appendFileSync(path.join(stateDirectory, "comments.jsonl"), '{"type":"comm');
     await send("", { ...DRAFT, text: "After the crash" });
@@ -194,26 +253,112 @@ describe("sharing the log with the command line", () => {
     ]);
   });
 
-  test("agents without the command line can read and resolve over plain HTTP", async () => {
-    const { previewUrl, send, read } = await startCommentPreview();
-    await send("", DRAFT);
-    const guide = await sendRequest(`${previewUrl}/__tag-team/agent`);
-    expect(guide.headers["content-type"]).toContain("text/plain");
-    expect(guide.body).toContain("> Make this button bigger");
-    expect(guide.body).toContain(`curl -sS ${previewUrl}/__tag-team/comments/1/resolve`);
-    await sendRequest(
-      `${previewUrl}/__tag-team/comments/1/resolve`,
-      { method: "POST" },
-      '{"isAgent":true,"author":"Agent","text":"Made it 44px tall"}',
-    );
-    expect((await read()).comments[0].isResolved).toBe(true);
-    expect((await sendRequest(`${previewUrl}/__tag-team/agent`)).body).toContain("# 0 comments");
-  });
-
   test("serves the overlay for old pages too, but only caches the current one", async () => {
-    const { previewUrl } = await startCommentPreview();
-    const stale = await sendRequest(`${previewUrl}/__tag-team/overlay.0123abc.js`);
+    const { endpoint } = await startSharedApp();
+    const stale = await sendRequest(`${endpoint}/overlay.0123abc.js`);
     expect(stale.body).toBe(OVERLAY_SOURCE);
     expect(stale.headers["cache-control"]).toBe("no-store");
+  });
+});
+
+describe("the comment server", () => {
+  const postFrom = (endpoint: string, origin: string, text: string) =>
+    sendRequest(
+      `${endpoint}/comments`,
+      { method: "POST", headers: { origin, "cf-connecting-ip": randomUUID() } },
+      JSON.stringify({ ...DRAFT, text }),
+    );
+  const listPreviews = async (): Promise<TagTeamPreviewSummary[]> =>
+    JSON.parse((await sendRequest(`${projectLink}/previews`)).body);
+
+  test("lets a preview on any address in, because it has the project's key", async () => {
+    const { endpoint } = await startBranch();
+    const preflight = await sendRequest(`${endpoint}/comments`, {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://fix-nav.my-app.pages.dev",
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "x-tag-team-visitor",
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers["access-control-allow-origin"]).toBe("*");
+    expect(preflight.headers["access-control-allow-headers"]).toContain("x-tag-team-visitor");
+
+    const posted = await postFrom(endpoint, "https://fix-nav.my-app.pages.dev", "Hi");
+    expect(posted.status).toBe(201);
+    expect(posted.headers["access-control-allow-origin"]).toBe("*");
+    const refused = await sendRequest(`${endpoint}/comments`, { method: "POST" }, "{}");
+    expect(refused.status).toBe(400);
+    expect(refused.headers["access-control-allow-origin"]).toBe("*");
+  });
+
+  test("tells strangers without the key nothing", async () => {
+    const { origin } = new URL(projectLink);
+    for (const requestPath of ["/", "/wrong-key/previews", "/wrong-key/main/comments", "//"]) {
+      const result = await sendRequest(`${origin}${requestPath}`);
+      expect(result.status).toBe(404);
+      expect(result.body).not.toContain("test-project-key");
+    }
+  });
+
+  test("keeps branches apart, even ones with slashes and parentheses", async () => {
+    const names = ["feat(nav)/new-menu", "feat(nav)", "100%-width", "ünïcode"];
+    for (const name of names) {
+      const endpoint = `${projectLink}/${encodeURIComponent(name)}`;
+      await postFrom(endpoint, "https://a.example", `On ${name}`);
+      const { comments } = await createClient(endpoint).read();
+      expect(comments.map((comment) => comment.messages[0].text)).toEqual([`On ${name}`]);
+    }
+    const listedNames = (await listPreviews()).map(({ name }) => name);
+    expect(listedNames).toEqual(expect.arrayContaining(names));
+    const guide = await sendRequest(`${projectLink}/feat(nav)/agent`);
+    expect(guide.body).toContain(`curl -sS ${projectLink}/feat%28nav%29/comments/1/resolve`);
+  });
+
+  test("refuses names no branch could have", async () => {
+    for (const name of ["", "%00", "a%0Ab", "two%20words", "%E0%A4%A", "x".repeat(256)]) {
+      expect((await sendRequest(`${projectLink}/${name}/comments`)).status).toBe(404);
+    }
+  });
+
+  test("lists the previews that need an agent, newest first, with their addresses", async () => {
+    const [older, newer] = [`older-${randomUUID()}`, `newer-${randomUUID()}`];
+    await postFrom(`${projectLink}/${older}`, "https://1a2b.my-app.pages.dev", "First");
+    await postFrom(`${projectLink}/${older}`, "https://older.my-app.pages.dev", "Second");
+    await postFrom(`${projectLink}/${newer}`, "https://newer.my-app.pages.dev", "Third");
+    await sendRequest(`${projectLink}/${newer}/comments/1/resolve`, { method: "POST" }, "{}");
+
+    const previews = await listPreviews();
+    expect(previews.slice(0, 2)).toEqual([
+      { name: newer, openCount: 0, origins: ["https://newer.my-app.pages.dev"] },
+      {
+        name: older,
+        openCount: 2,
+        origins: ["https://older.my-app.pages.dev", "https://1a2b.my-app.pages.dev"],
+      },
+    ]);
+  });
+
+  test("the key in a preview's page opens that preview and nothing else", async () => {
+    const [mine, other] = [`mine-${randomUUID()}`, `other-${randomUUID()}`];
+    const previewLink = getPreviewLink(projectLink, mine);
+    expect((await postFrom(`${previewLink}/${mine}`, "https://a.example", "Hi")).status).toBe(201);
+    expect((await sendRequest(`${previewLink}/${mine}/agent`)).status).toBe(200);
+    for (const requestPath of [`/${other}/comments`, `/${other}/agent`, "/previews", "/", ""]) {
+      expect((await sendRequest(`${previewLink}${requestPath}`)).status, requestPath).toBe(404);
+    }
+    expect((await postFrom(`${previewLink}/${other}`, "https://a.example", "Hi")).status).toBe(404);
+  });
+
+  test("a site that adds the script tag can't list the previews either", async () => {
+    const siteLink = getPreviewLink(projectLink, "");
+    const overlay = await sendRequest(`${siteLink}/tag-team.js`);
+    expect(overlay.headers["content-type"]).toContain("text/javascript");
+    expect(overlay.body).toBe(OVERLAY_SOURCE);
+
+    const endpoint = `${siteLink}/${encodeURIComponent("pr-12.acme.dev")}`;
+    expect((await postFrom(endpoint, "https://pr-12.acme.dev", "Hi")).status).toBe(201);
+    expect((await sendRequest(`${siteLink}/previews`)).status).toBe(404);
   });
 });

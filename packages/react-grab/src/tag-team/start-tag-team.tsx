@@ -111,12 +111,12 @@ const registerTagTeamPlugin = (api: ReactGrabAPI, tagTeam: TagTeamState): void =
   if (!api.getToolbarState()) api.setToolbarState({ defaultAction: COMMENT_ACTION_ID });
 };
 
-export const startTagTeam = (api: ReactGrabAPI): void => {
+export const startTagTeam = (api: ReactGrabAPI, endpoint: string): void => {
   const host = createHost();
   const container = createShadowContainer(host);
   hideFocusFromPage(host);
   render(() => {
-    const tagTeam = createTagTeamState();
+    const tagTeam = createTagTeamState(endpoint);
     registerTagTeamPlugin(api, tagTeam);
     return <TagTeamOverlay tagTeam={tagTeam} host={host} getToolbarElement={getToolbarElement} />;
   }, container);

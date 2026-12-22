@@ -1,19 +1,31 @@
+import { encodePreviewName } from "../../../react-grab/src/tag-team/encode-preview-name.js";
 import {
   TAG_TEAM_PATH_PREFIX,
   type TagTeamComment,
   type TagTeamCommentAction,
   type TagTeamMessage,
+  type TagTeamPreviewSummary,
 } from "../../../react-grab/src/tag-team/protocol.js";
-import { LOCAL_WAIT_INTERVAL_MS, REMOTE_WAIT_INTERVAL_MS } from "../constants.js";
+import { LOCAL_WAIT_INTERVAL_MS, PREVIEWS_PATH, REMOTE_WAIT_INTERVAL_MS } from "../constants.js";
+import { readProjectSettings, type ProjectSettings } from "../project/project-settings.js";
 import { CliError } from "../utils/cli-error.js";
+import { getCliCommand } from "../utils/get-cli-command.js";
+import { getGitBranch } from "../utils/get-git-branch.js";
 import { isRecord } from "../utils/is-record.js";
 import { parseTarget } from "../utils/parse-target.js";
-import { createCommentLog } from "./comment-log.js";
+import { toShellArgument } from "../utils/to-shell-argument.js";
 import { createSnapshot } from "./create-snapshot.js";
+import { isPreviewName } from "./is-preview-name.js";
+import { openCommentFile } from "./open-comment-file.js";
 import { readPreviewRecord } from "./preview-record.js";
+import { requestJson } from "./request-json.js";
 
 export interface CommentSource {
-  previewUrl: string;
+  // Left out when a branch can have several addresses.
+  previewUrl?: string;
+  branch?: string;
+  // Added to the commands agents are given, so those reach the same comments.
+  commandOptions: string;
   waitIntervalMs: number;
   read: () => Promise<TagTeamComment[]>;
   applyAction: (
@@ -21,62 +33,122 @@ export interface CommentSource {
     action: TagTeamCommentAction,
     message: TagTeamMessage,
   ) => Promise<void>;
+  // The rest of the project, for when this branch has nothing to do.
+  listOtherPreviews: () => Promise<TagTeamPreviewSummary[]>;
 }
 
-const openLocalSource = (): CommentSource => {
+export interface CommentSourceOptions {
+  link: string | undefined;
+  branch: string | undefined;
+  isLocal: boolean;
+}
+
+const openSharedApp = (commandOptions: string): CommentSource => {
   const record = readPreviewRecord();
   if (!record) {
     throw new CliError(
-      "Nothing has been shared from this folder. Go to the project you shared, or pass the preview link: tag-team comments --url https://example.trycloudflare.com",
+      `Tag Team isn’t set up in this project, and nothing has been shared from it. Add it to your previews with ${getCliCommand()} init, or share the app you’re running with ${getCliCommand()} 3000.`,
     );
   }
-  const log = createCommentLog(record.logDirectory);
+  const log = openCommentFile(record.logDirectory);
   return {
     previewUrl: record.previewUrl,
+    commandOptions,
     waitIntervalMs: LOCAL_WAIT_INTERVAL_MS,
     read: async () => createSnapshot(log, "").comments,
     applyAction: async (number, action, message) => log.applyAction(number, action, message),
+    listOtherPreviews: async () => [],
   };
 };
 
-const requestPreview = async (url: string, body?: unknown): Promise<unknown> => {
-  const response = await fetch(url, {
-    method: body ? "POST" : "GET",
-    body: body ? JSON.stringify(body) : undefined,
-  }).catch(() => {
-    throw new CliError(`Couldn’t reach ${new URL(url).origin}. Is the preview still running?`);
-  });
-  const isJson = response.headers.get("content-type")?.includes("application/json");
-  if (!isJson) {
-    throw new CliError(
-      `${new URL(url).origin} isn’t a Tag Team preview, or it asks people to sign in. Run this on the machine that is sharing it.`,
-    );
-  }
-  const result: unknown = await response.json();
-  if (!response.ok) {
-    const reason = isRecord(result) && typeof result.error === "string" ? result.error : "";
-    throw new CliError(reason || `The preview answered with status ${response.status}.`);
-  }
-  return result;
-};
+interface RemoteCommentsOptions extends Pick<
+  CommentSource,
+  "previewUrl" | "branch" | "commandOptions" | "listOtherPreviews"
+> {
+  endpoint: string;
+}
 
-const openRemoteSource = (previewLink: string): CommentSource => {
-  const { origin } = parseTarget(previewLink);
-  const commentsUrl = `${origin}${TAG_TEAM_PATH_PREFIX}/comments`;
+const openRemoteComments = ({ endpoint, ...source }: RemoteCommentsOptions): CommentSource => {
+  let revision = 0;
+  let comments: TagTeamComment[] = [];
   return {
-    previewUrl: origin,
+    ...source,
     waitIntervalMs: REMOTE_WAIT_INTERVAL_MS,
     read: async () => {
-      const snapshot = await requestPreview(commentsUrl);
-      const comments = isRecord(snapshot) ? snapshot.comments : null;
-      if (!Array.isArray(comments)) throw new CliError(`${origin} sent comments in an old format.`);
+      const snapshot = await requestJson(`${endpoint}/comments?revision=${revision}`);
+      if (snapshot === null) return comments;
+      if (!isRecord(snapshot) || !Array.isArray(snapshot.comments)) {
+        throw new CliError(`${new URL(endpoint).origin} sent comments in an unknown format.`);
+      }
+      comments = snapshot.comments;
+      revision = Number(snapshot.revision);
       return comments;
     },
     applyAction: async (number, action, message) => {
-      await requestPreview(`${commentsUrl}/${number}/${action}`, message);
+      await requestJson(`${endpoint}/comments/${number}/${action}`, message);
     },
   };
 };
 
-export const openCommentSource = (previewLink: string | undefined): CommentSource =>
-  previewLink ? openRemoteSource(previewLink) : openLocalSource();
+const listPreviews = async ({ server }: ProjectSettings): Promise<TagTeamPreviewSummary[]> => {
+  const previews = await requestJson(`${server}/${PREVIEWS_PATH}`);
+  // Names end up in what agents read, so they get the same check here.
+  return Array.isArray(previews) ? previews.filter((preview) => isPreviewName(preview?.name)) : [];
+};
+
+const openBranch = (project: ProjectSettings, branch: string): CommentSource =>
+  openRemoteComments({
+    endpoint: `${project.server}/${encodePreviewName(branch)}`,
+    branch,
+    commandOptions:
+      branch === getGitBranch(process.cwd()) ? "" : ` --branch ${toShellArgument(branch)}`,
+    listOtherPreviews: async () =>
+      (await listPreviews(project)).filter(
+        ({ name, openCount }) => name !== branch && openCount > 0,
+      ),
+  });
+
+const openLink = async (link: string): Promise<CommentSource> => {
+  const { host, origin } = parseTarget(link);
+  const endpoint = `${origin}${TAG_TEAM_PATH_PREFIX}`;
+  try {
+    await requestJson(`${endpoint}/comments`);
+  } catch (error) {
+    // A deployed preview answers with a page of its own, or is already gone. Its
+    // comments are on the project's server, under the branch it was built from.
+    const project = readProjectSettings(process.cwd());
+    if (!project) throw error;
+    const previews = await listPreviews(project);
+    const preview = previews.find(({ name, origins }) => origins.includes(origin) || name === host);
+    if (preview) return openBranch(project, preview.name);
+    const otherBranches = previews.map(
+      ({ name }) => `\n  ${getCliCommand()} comments --branch ${toShellArgument(name)}`,
+    );
+    throw new CliError(
+      `Nobody has commented on ${origin} yet.${otherBranches.length > 0 ? ` There are comments here:${otherBranches.join("")}` : ""}`,
+    );
+  }
+  return openRemoteComments({
+    endpoint,
+    previewUrl: origin,
+    commandOptions: ` --url ${toShellArgument(origin)}`,
+    listOtherPreviews: async () => [],
+  });
+};
+
+export const openCommentSource = async (options: CommentSourceOptions): Promise<CommentSource> => {
+  if (options.link) return openLink(options.link);
+  if (options.isLocal) return openSharedApp(" --local");
+  const project = readProjectSettings(process.cwd());
+  if (!project) {
+    if (options.branch) {
+      throw new CliError(
+        `Tag Team isn’t set up for previews in this project. Run ${getCliCommand()} init first.`,
+      );
+    }
+    return openSharedApp("");
+  }
+  const branch = options.branch ?? getGitBranch(process.cwd());
+  if (!branch) throw new CliError("No branch is checked out here. Add one with --branch.");
+  return openBranch(project, branch);
+};

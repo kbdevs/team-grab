@@ -13,6 +13,8 @@ interface OpenTunnelOptions {
 
 export interface Tunnel {
   url: string;
+  // False when it couldn't be confirmed that the link works yet.
+  isReady: boolean;
   process: ChildProcess;
 }
 
@@ -60,8 +62,8 @@ export const openTunnel = ({ port, allowedMail }: OpenTunnelOptions): Promise<Tu
       if (!url) return;
       isOpen = true;
       clearTimeout(startTimeout);
-      void waitUntilResolvable(new URL(url).hostname).then(() =>
-        resolve({ url, process: tunnelProcess }),
+      void waitUntilResolvable(new URL(url).hostname).then((isReady) =>
+        resolve({ url, isReady, process: tunnelProcess }),
       );
     };
     // Progress goes to stderr, but complaints about options go to stdout.

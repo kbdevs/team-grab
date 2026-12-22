@@ -1,4 +1,5 @@
 import { defineConfig, devices, type Project } from "@playwright/test";
+import type { WorkerOptions } from "./e2e/fixtures.js";
 
 const isCI = Boolean(process.env.CI);
 const PHONE_SPEC_PATTERN = /phone\.spec\.ts/;
@@ -29,8 +30,22 @@ const otherProjects: Project[] = [
   { name: "iphone", use: devices["iPhone 15"], testMatch: PHONE_SPEC_PATTERN },
 ];
 
-export default defineConfig({
+// Commenting has to feel the same however Tag Team got into the page, so both
+// ways run the same specs, plus the ones about that way.
+const inBothModes = (project: Project): Array<Project<object, WorkerOptions>> =>
+  (["shared", "installed"] as const).map((mode) => ({
+    ...project,
+    name: mode === "shared" ? project.name : `${project.name}-installed`,
+    use: { ...project.use, mode },
+    testIgnore: [
+      project.testIgnore ?? [],
+      mode === "shared" ? /installed\.spec\.ts/ : /command-line\.spec\.ts/,
+    ].flat(),
+  }));
+
+export default defineConfig<object, WorkerOptions>({
   testDir: "./e2e",
+  globalSetup: "./e2e/build-site.ts",
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,
@@ -39,5 +54,7 @@ export default defineConfig({
   expect: { timeout: 8_000 },
   reporter: "list",
   use: { actionTimeout: 5_000 },
-  projects: process.env.ALL_BROWSERS ? [...chromeProjects, ...otherProjects] : chromeProjects,
+  projects: [...chromeProjects, ...(process.env.ALL_BROWSERS ? otherProjects : [])].flatMap(
+    inBothModes,
+  ),
 });

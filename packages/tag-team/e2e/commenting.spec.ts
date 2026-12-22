@@ -15,6 +15,7 @@ test("a comment goes from one visitor to everyone, to the agent, and back resolv
   page,
   site,
 }) => {
+  test.slow(true, "Goes back and forth, and waits for the other visitor's page each time");
   const otherContext = await browser.newContext();
   const otherPage = await otherContext.newPage();
   await Promise.all([openPreview(page, site.url), openPreview(otherPage, site.url)]);
@@ -79,7 +80,7 @@ test("a new comment arriving doesn't disturb a half-written reply", async ({ pag
   await postComment(page, "#title", "First");
   await getPin(page, 1).click();
   await getInput(page).fill("Still writing this");
-  await page.request.post(`${site.url}/__tag-team/comments`, {
+  await page.request.post(`${site.endpoint}/comments`, {
     data: { text: "Second", page: "/", elements: [{ context: "", text: "", selector: "#intro" }] },
   });
   await expect(getPin(page, 2)).toBeVisible();
@@ -91,12 +92,12 @@ test("a failed post keeps the text and goes through on retry", async ({ page, si
   await openPreview(page, site.url);
   await pickElement(page, "#title");
   await getInput(page).fill("Don't lose this");
-  await page.route("**/__tag-team/comments", (route) => route.abort());
+  await page.route(`${site.endpoint}/comments`, (route) => route.abort());
   await page.keyboard.press("Enter");
   await expect(page.getByRole("alert")).toContainText("Check your connection and try again");
   await expect(getInput(page)).toHaveValue("Don't lose this");
 
-  await page.unroute("**/__tag-team/comments");
+  await page.unroute(`${site.endpoint}/comments`);
   await page.keyboard.press("Enter");
   await expect(getPin(page, 1)).toBeVisible();
 });
@@ -231,7 +232,7 @@ test("copies a prompt an agent can act on from any machine", async ({
   await page.locator("[data-tag-team-copy]").click();
   const copiedText = await page.evaluate(() => navigator.clipboard.readText());
   expect(copiedText).toContain("> Too shouty");
-  expect(copiedText).toContain(`curl -sS ${site.url}/__tag-team/comments/1/resolve`);
+  expect(copiedText).toContain(`curl -sS ${site.endpoint}/comments/1/resolve`);
 });
 
 test("works by keyboard, with visible focus", async ({ browserName, page, site }) => {

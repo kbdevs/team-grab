@@ -4,7 +4,8 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { onTestFinished } from "vite-plus/test";
-import { createCommentLog, type CommentLog } from "../src/comments/comment-log.js";
+import type { CommentLog } from "../src/comments/create-comment-log.js";
+import { openCommentFile } from "../src/comments/open-comment-file.js";
 import { createPreviewServer } from "../src/server/create-preview-server.js";
 
 export const OVERLAY_SOURCE = "/* overlay */";
@@ -37,7 +38,7 @@ interface StartedPreview {
 
 export const startPreview = async (appUrl: string): Promise<StartedPreview> => {
   const stateDirectory = createStateDirectory();
-  const log = createCommentLog(stateDirectory);
+  const log = openCommentFile(stateDirectory);
   const server = createPreviewServer({
     target: new URL(appUrl),
     log,

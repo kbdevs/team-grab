@@ -1,8 +1,9 @@
 import fs from "node:fs";
-import { createCommentLog } from "../comments/comment-log.js";
+import { openCommentFile } from "../comments/open-comment-file.js";
 import { getLogDirectory, savePreviewRecord } from "../comments/preview-record.js";
 import { LOOPBACK_ADDRESS, TARGET_PROBE_TIMEOUT_MS } from "../constants.js";
 import { openTunnel } from "../open-tunnel.js";
+import { readProjectSettings } from "../project/project-settings.js";
 import { createPreviewServer } from "../server/create-preview-server.js";
 import { CliError } from "../utils/cli-error.js";
 import { getCliCommand } from "../utils/get-cli-command.js";
@@ -29,10 +30,12 @@ const isAnswering = async (target: URL): Promise<boolean> => {
 
 export const share = async (options: ShareOptions): Promise<void> => {
   const target = parseTarget(options.target);
+  // There, `comments` on its own means the deployed previews.
+  const isInstalled = readProjectSettings(process.cwd()) !== null;
   const logDirectory = getLogDirectory(target);
   const server = createPreviewServer({
     target,
-    log: createCommentLog(logDirectory),
+    log: openCommentFile(logDirectory),
     overlaySource: fs.readFileSync(new URL("./overlay.js", import.meta.url), "utf8"),
   });
 
@@ -57,6 +60,9 @@ export const share = async (options: ShareOptions): Promise<void> => {
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(0));
     const tunnel = await openTunnel({ port, allowedMail: options.allowedMail });
     previewOrigin = tunnel.url;
+    if (!tunnel.isReady) {
+      console.error("The link isn’t ready everywhere yet. Give it a minute before you open it.\n");
+    }
     tunnel.process.on("exit", () => {
       console.error(
         "The Cloudflare link closed. Run the command again for a new one; comments are kept.",
@@ -79,7 +85,7 @@ export const share = async (options: ShareOptions): Promise<void> => {
       `${audience} Press Ctrl+C to stop sharing. Comments are kept.`,
       "",
       "Then ask your agent to run this and make the changes:",
-      `  ${getCliCommand()} comments`,
+      `  ${getCliCommand()} comments${isInstalled ? " --local" : ""}`,
     ].join("\n"),
   );
 };
