@@ -3055,9 +3055,16 @@ export const init = (rawOptions?: Options): ReactGrabAPI => {
       { passive: true, capture: true },
     );
 
+    // Picking an element can end selection mode on pointerup, before the click
+    // that belongs to the same press arrives. With a mouse, pointer capture sends
+    // that click to <html>, but a tap still lands on the element, so tapping a
+    // link to select it would also follow the link.
+    let isSelectionClickPending = false;
+
     eventListenerManager.addWindowListener(
       "pointerdown",
       ignoreRealInput((event: PointerEvent) => {
+        isSelectionClickPending = false;
         if (event.button !== 0) return;
         if (!event.isPrimary) return;
         actions.setTouchMode(event.pointerType === "touch");
@@ -3122,6 +3129,7 @@ export const init = (rawOptions?: Options): ReactGrabAPI => {
         const hasModifierKeyHeld = event.metaKey || event.ctrlKey;
         handlePointerUp(event.clientX, event.clientY, hasModifierKeyHeld, event.shiftKey);
         if (isActive) {
+          isSelectionClickPending = true;
           event.preventDefault();
           event.stopImmediatePropagation();
         }
@@ -3192,6 +3200,12 @@ export const init = (rawOptions?: Options): ReactGrabAPI => {
       "click",
       ignoreRealInput((event: MouseEvent) => {
         if (isEventFromOverlay(event, "data-react-grab-ignore-events")) return;
+        // Keyboard and scripted clicks have no press behind them.
+        if (isSelectionClickPending && event.detail > 0) {
+          isSelectionClickPending = false;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
         if (isModalPopoverOpen()) return;
 
         if (isRendererActive() || didJustDrag()) {
