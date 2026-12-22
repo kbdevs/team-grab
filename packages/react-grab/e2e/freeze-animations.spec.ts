@@ -111,6 +111,41 @@ test.describe("Freeze Animations", () => {
       });
       expect(hasFreezeStyleAfter).toBe(false);
     });
+
+    test("should leave scroll-driven animations following the scroll position", async ({
+      reactGrab,
+    }) => {
+      await reactGrab.page.evaluate(() => {
+        const style = document.createElement("style");
+        style.textContent = `
+          @keyframes scroll-progress { from { opacity: 0 } to { opacity: 1 } }
+          #scroll-progress {
+            position: fixed;
+            animation: scroll-progress linear both;
+            animation-timeline: scroll(root);
+          }
+          body { min-height: 5000px }
+        `;
+        const progressElement = document.createElement("div");
+        progressElement.id = "scroll-progress";
+        document.head.append(style);
+        document.body.append(progressElement);
+      });
+      const getProgress = () =>
+        reactGrab.page.locator("#scroll-progress").evaluate((element) => {
+          return Number(getComputedStyle(element).opacity);
+        });
+
+      await reactGrab.activate();
+      await reactGrab.page.waitForTimeout(100);
+      await reactGrab.deactivate();
+      await expect.poll(getProgress).toBe(0);
+
+      await reactGrab.page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await expect.poll(getProgress).toBe(1);
+      await reactGrab.page.evaluate(() => window.scrollTo(0, 0));
+      await expect.poll(getProgress).toBe(0);
+    });
   });
 
   test.describe("React Grab UI Preservation", () => {

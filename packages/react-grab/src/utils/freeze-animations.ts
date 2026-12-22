@@ -128,11 +128,18 @@ const resumeSvgAnimations = (
   return svgElementsStillFrozen;
 };
 
+// Scroll-driven animations follow a scroller instead of the clock, so there is
+// nothing to freeze. finish() would detach them from it for good: a header that
+// darkens on scroll stays dark until the page reloads. Checked by shape because
+// each frame has its own ScrollTimeline class.
+const isScrollDrivenAnimation = (animation: Animation): boolean =>
+  Boolean(animation.timeline && "axis" in animation.timeline);
+
 const collectWaapiAnimations = (elements: Element[]): Animation[] => {
   const animations: Animation[] = [];
   for (const element of elements) {
     for (const animation of element.getAnimations({ subtree: true })) {
-      if (animation.playState === "running") {
+      if (animation.playState === "running" && !isScrollDrivenAnimation(animation)) {
         animations.push(animation);
       }
     }
@@ -254,7 +261,7 @@ export const freezeAnimations = (elements: Element[]): (() => void) => {
 const collectDocumentAnimationsToFreeze = (targetDocument: Document): GlobalAnimationSnapshot => {
   const runningAnimations: Animation[] = [];
   for (const animation of targetDocument.getAnimations()) {
-    if (isShadowAnimation(animation)) continue;
+    if (isShadowAnimation(animation) || isScrollDrivenAnimation(animation)) continue;
     if (animation.playState === "running") runningAnimations.push(animation);
   }
   return { targetDocument, runningAnimations };
@@ -282,7 +289,7 @@ const unfreezeDocumentAnimations = (targetDocument: Document): unknown[] => {
 `;
         const animationsToFinish: Animation[] = [];
         for (const animation of targetDocument.getAnimations()) {
-          if (isShadowAnimation(animation)) continue;
+          if (isShadowAnimation(animation) || isScrollDrivenAnimation(animation)) continue;
           animationsToFinish.push(animation);
         }
         finishAnimations(animationsToFinish);
