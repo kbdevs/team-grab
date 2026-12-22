@@ -19,7 +19,8 @@ const SECRETS_FILE_NAME = "secrets.json";
 interface CommentServer {
   // The Worker's name on the account.
   name: string;
-  projectKey: string;
+  // Left out to keep the one the server has.
+  projectKey?: string;
 }
 
 const writeWorkerFolder = (directory: string, { name, projectKey }: CommentServer): void => {
@@ -28,6 +29,7 @@ const writeWorkerFolder = (directory: string, { name, projectKey }: CommentServe
   // Wrangler hands .txt files to a Worker as text.
   fs.copyFileSync(new URL("overlay.js", distDirectory), path.join(directory, "overlay.txt"));
   fs.writeFileSync(path.join(directory, "wrangler.json"), JSON.stringify(createWorkerConfig(name)));
+  if (!projectKey) return;
   // Not in the config: Wrangler prints what is in there, and terminals get shared.
   fs.writeFileSync(
     path.join(directory, SECRETS_FILE_NAME),
@@ -75,7 +77,8 @@ export const deployCommentServer = async (server: CommentServer): Promise<string
   const outputPath = path.join(directory, "output.ndjson");
   try {
     writeWorkerFolder(directory, server);
-    const deployArguments = ["deploy", "--secrets-file", SECRETS_FILE_NAME];
+    const secretArguments = server.projectKey ? ["--secrets-file", SECRETS_FILE_NAME] : [];
+    const deployArguments = ["deploy", ...secretArguments];
     const { status } = spawnSync("npx", ["--yes", WRANGLER_PACKAGE, ...deployArguments], {
       cwd: directory,
       env: {
@@ -92,7 +95,7 @@ export const deployCommentServer = async (server: CommentServer): Promise<string
         `The comment server isn’t up; Wrangler’s message above says why. If you aren’t signed in to Cloudflare, run npx ${WRANGLER_PACKAGE} login and try again.`,
       );
     }
-    await waitUntilAnswering(address, server.projectKey);
+    if (server.projectKey) await waitUntilAnswering(address, server.projectKey);
     return address;
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });

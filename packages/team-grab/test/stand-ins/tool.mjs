@@ -11,8 +11,8 @@ const call = { tool, arguments: toolArguments };
 if (tool === "npx") {
   const config = JSON.parse(fs.readFileSync("wrangler.json", "utf8"));
   call.config = config;
-  const secretsPath = toolArguments[toolArguments.indexOf("--secrets-file") + 1];
-  call.secrets = JSON.parse(fs.readFileSync(secretsPath, "utf8"));
+  if (fs.existsSync("secrets.json"))
+    call.secrets = JSON.parse(fs.readFileSync("secrets.json", "utf8"));
   call.hasWorker = fs.readFileSync(config.main, "utf8").includes("ProjectComments");
   call.hasOverlay = fs.statSync("overlay.txt").size > 0;
   if (!process.env.STAND_IN_DEPLOY_FAILS) {

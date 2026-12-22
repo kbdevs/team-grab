@@ -314,37 +314,26 @@ describe.concurrent("team-grab init", () => {
 });
 
 describe.concurrent("team-grab deploy", () => {
-  test("updates the same server, with the same key", async () => {
+  test("updates the same server and leaves its key alone", async () => {
     const app = createViteApp();
     const { toolCalls: firstCalls } = await app.run(["init", "--deploy"]);
     const { status, output, toolCalls } = await app.run(["deploy"]);
     expect(status, output).toBe(0);
     expect(toolCalls).toHaveLength(1);
     expect(toolCalls[0].config).toEqual(firstCalls[0].config);
-    expect(toolCalls[0].secrets).toEqual(firstCalls[0].secrets);
+    expect(toolCalls[0].arguments).toEqual(["--yes", "wrangler@4", "deploy"]);
+    expect(toolCalls[0].secrets).toBeUndefined();
   });
 
   test("asks for the name of a server on its own domain", async () => {
     const app = createViteApp({
       "team-grab.json": JSON.stringify({ server: "https://comments.acme.com" }),
     });
-    const environment = { TEAM_GRAB_KEY: "the-key" };
-    const refused = await app.run(["deploy"], environment);
+    const refused = await app.run(["deploy"]);
     expect(refused.status).toBe(1);
     expect(refused.output).toContain("deploy --name");
-    const { toolCalls } = await app.run(["deploy", "--name", "team-grab-acme"], environment);
+    const { toolCalls } = await app.run(["deploy", "--name", "team-grab-acme"]);
     expect(toolCalls[0].config?.name).toBe("team-grab-acme");
-    expect(toolCalls[0].secrets).toEqual({ PROJECT_KEY: "the-key" });
-  });
-
-  test("leaves the server alone on a computer that doesn't have the key", async () => {
-    const app = createViteApp({
-      "team-grab.json": JSON.stringify({ server: "https://team-grab-x.example.workers.dev" }),
-    });
-    const { status, output, toolCalls } = await app.run(["deploy"]);
-    expect(status).toBe(1);
-    expect(output).toContain("Set it as TEAM_GRAB_KEY.");
-    expect(toolCalls).toEqual([]);
   });
 
   test("notices when Wrangler is signed in to another account", async () => {
@@ -373,7 +362,6 @@ describe.concurrent("team-grab deploy", () => {
     expect(output).not.toContain(newKey);
     expect(output).toContain("The old one no longer works");
     expect((await app.run(["key"])).output).toBe(`${newKey}\n`);
-    expect((await app.run(["deploy"])).toolCalls[0].secrets).toEqual({ PROJECT_KEY: newKey });
   });
 
   test("points to init in a project without a server", async () => {

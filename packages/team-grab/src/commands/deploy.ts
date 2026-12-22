@@ -1,7 +1,6 @@
 import { describeKeySetup } from "../install/describe-key-setup.js";
 import { createProjectKey } from "../project/create-project-key.js";
 import { deployCommentServer } from "../project/deploy-comment-server.js";
-import { requireProjectKey } from "../project/require-project-key.js";
 import { requireProjectSettings } from "../project/require-project-settings.js";
 import { saveKey } from "../project/saved-keys.js";
 import { CliError } from "../utils/cli-error.js";
@@ -26,14 +25,14 @@ export const deploy = async (options: DeployOptions): Promise<void> => {
       `Add the name ${hostname} has among your Workers, like ${getCliCommand()} deploy --name team-grab-my-app.`,
     );
   }
-  const projectKey = options.isKeyReplaced ? createProjectKey() : requireProjectKey(server);
+  const projectKey = options.isKeyReplaced ? createProjectKey() : undefined;
   const address = await deployCommentServer({ name, projectKey });
   if (isOnWorkersDev && address !== server) {
     throw new CliError(
       `Wrangler is signed in to another Cloudflare account. The comment server of this project, ${server}, is as it was, and there is a new one at ${address} that you can delete. Switch to the right account and try again.`,
     );
   }
-  if (!options.isKeyReplaced) {
+  if (!projectKey) {
     console.log(`\nUpdated the comment server at ${hostname}. Its comments are still there.`);
     return;
   }
