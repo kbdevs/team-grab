@@ -52,6 +52,17 @@ const createSolidBabelPlugin = () =>
     plugins: shouldInstrumentSolidSources ? [solidSourceLocationBabelPlugin] : [],
   });
 
+// bippy's entry imports React for a hook React Grab doesn't use. Left external,
+// a script-tag build expects a `react` global, which pages don't have, and
+// throws before it installs anything.
+const REACT_STUB_ID = "\0react-stub";
+const reactStubPlugin = () => ({
+  name: "react-stub",
+  enforce: "pre" as const,
+  resolveId: (source: string) => (source === "react" ? REACT_STUB_ID : undefined),
+  load: (id: string) => (id === REACT_STUB_ID ? "export {};" : undefined),
+});
+
 // Fresh plugin instances per pack; the two shapes (browser IIFE global, neutral
 // cjs/esm module) share everything except entry/format/output, so they're built
 // from these factories to avoid lockstep edits across the four packs.
@@ -69,8 +80,8 @@ const makeIifePack = (entry: string, globalName: string, isDemo: boolean): PackU
     entryFileNames: "[name].global.js",
   },
   define: createDefine(isDemo),
-  deps: { alwaysBundle },
-  plugins: [solidWebBrowserPlugin(), cssTextPlugin(), createSolidBabelPlugin()],
+  deps: { alwaysBundle: [...alwaysBundle, "react"] },
+  plugins: [reactStubPlugin(), solidWebBrowserPlugin(), cssTextPlugin(), createSolidBabelPlugin()],
 });
 
 const makeModulePack = (entry: string[], isDemo: boolean): PackUserConfig => ({
